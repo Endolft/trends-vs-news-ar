@@ -8,6 +8,9 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "db-dtypes>=1.9.0",
+    "google-cloud-bigquery>=3.47.2",
+    "pyarrow>=26.0.1",
     "pandas>=3.1.2",
 ]
 
