@@ -1,14 +1,18 @@
 [project]
 name = "trends-vs-news-ar"
 version = "0.1.0"
-description = "Add your description here"
+description = "Compares what Argentines search for on Google with what their news outlets publish"
 readme = "README.md"
 authors = [
     { name = "Agustín Fenandez", email = "agustinrubenfernandez@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "db-dtypes>=1.9.0",
+    "google-cloud-bigquery>=3.47.2",
+    "pyarrow>=26.0.1",
     "pandas>=3.1.2",
+    "requests>=2.34.2",
 ]
 
 [project.scripts]
