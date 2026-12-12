@@ -1,0 +1,50 @@
+"""BigQuery helpers shared by the fetch scripts.
+
+Every query takes the parameters @start and @end, both inclusive.
+"""
+
+import argparse
+import os
+from datetime import UTC, date, datetime
+
+import pandas as pd
+from google.cloud import bigquery
+
+
+def make_client() -> bigquery.Client:
+    """Create a client for the project set in BQ_PROJECT."""
+    return bigquery.Client(project=os.environ["BQ_PROJECT"])
+
+
+def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
+    """Build the query configuration with the @start and @end parameters."""
+    return bigquery.QueryJobConfig(
+        query_parameters=[
+            bigquery.ScalarQueryParameter("start", "DATE", start),
+            bigquery.ScalarQueryParameter("end", "DATE", end),
+        ],
+        **options,
+    )
+
+
+def run_query(
+    client: bigquery.Client, query: str, start: date, end: date, max_gb: int
+) -> pd.DataFrame:
+    """Run the query; BigQuery rejects it, at no cost, if it would exceed max_gb."""
+    config = job_config(start, end, maximum_bytes_billed=max_gb * 10**9)
+    rows = client.query(query, job_config=config).result()
+    return rows.to_dataframe(create_bqstorage_client=False)
+
+
+def parse_args(description: str) -> argparse.Namespace:
+    """Read --start and --end from the command line."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--start", type=date.fromisoformat, default=date(2026, 11, 6))
+    parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 11))
+    args = parser.parse_args()
+    if args.start > args.end:
+        parser.error("--start must not be after --end")
+    # An unfinished day would be saved incomplete and then skipped forever.
+    if args.end >= datetime.now(UTC).date():
+        parser.error("--end must be before today (UTC)")
+    return args

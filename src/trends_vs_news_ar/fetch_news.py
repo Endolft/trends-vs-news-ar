@@ -4,22 +4,18 @@ A month-long CSV downloaded from the BigQuery console was missing rows, apparent
 truncated by its size limit. Each chunk is fetched through the API instead and
 saved to its own file in data/raw.
 
-Estimate only:  uv run --env-file .env python -m trends_vs_news_ar.fetch_news
-Download:       uv run --env-file .env python -m trends_vs_news_ar.fetch_news --download
+Run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_news
 """
 
-import argparse
-import os
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
-import pandas as pd
-from google.cloud import bigquery
-
+from trends_vs_news_ar.bq import make_client, parse_args, run_query
 from trends_vs_news_ar.paths import RAW_DIR
+from trends_vs_news_ar.storage import save_csv
 
 CHUNK_DAYS = 5
-MAX_BYTES_PER_CHUNK = 5 * 10**9
+MAX_GB_PER_CHUNK = 5
 
 # @start and @end are both inclusive.
 QUERY = """
@@ -54,76 +50,22 @@ def date_chunks(
     return chunks
 
 
-def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
-    """Build the query configuration with the @start and @end parameters."""
-    return bigquery.QueryJobConfig(
-        query_parameters=[
-            bigquery.ScalarQueryParameter("start", "DATE", start),
-            bigquery.ScalarQueryParameter("end", "DATE", end),
-        ],
-        **options,
-    )
-
-
-def estimate_gb(client: bigquery.Client, start: date, end: date) -> float:
-    """Return how many GB a chunk would process, without running the query."""
-    config = job_config(start, end, dry_run=True, use_query_cache=False)
-    return client.query(QUERY, job_config=config).total_bytes_processed / 10**9
-
-
-def fetch_chunk(client: bigquery.Client, start: date, end: date) -> pd.DataFrame:
-    """Download the news seen between start and end, both inclusive."""
-    config = job_config(start, end, maximum_bytes_billed=MAX_BYTES_PER_CHUNK)
-    rows = client.query(QUERY, job_config=config).result()
-    return rows.to_dataframe(create_bqstorage_client=False)
-
-
 def chunk_path(start: date, end: date) -> Path:
     """Return the CSV path for a chunk."""
     return RAW_DIR / f"news_{start}_{end}.csv"
 
 
-def save_csv(df: pd.DataFrame, path: Path) -> None:
-    """Write to a temporary file first, so an interrupted run leaves no partial CSV."""
-    tmp = path.with_suffix(".tmp")
-    df.to_csv(tmp, index=False)
-    tmp.replace(path)
-
-
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Download GDELT news in chunks.")
-    parser.add_argument("--start", type=date.fromisoformat, default=date(2026, 11, 6))
-    parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 11))
-    parser.add_argument(
-        "--download", action="store_true", help="download, not just estimate"
-    )
-    args = parser.parse_args()
-    if args.start > args.end:
-        parser.error("--start must not be after --end")
-    # An unfinished day would be saved incomplete and then skipped forever.
-    if args.end >= datetime.now(UTC).date():
-        parser.error("--end must be before today (UTC)")
-    return args
-
-
 def main() -> None:
-    args = parse_args()
+    args = parse_args("Download GDELT news in chunks.")
     chunks = date_chunks(args.start, args.end)
     pending = [chunk for chunk in chunks if not chunk_path(*chunk).exists()]
     print(f"{len(chunks)} chunks, {len(chunks) - len(pending)} already downloaded")
     if not pending:
         return
 
-    client = bigquery.Client(project=os.environ["BQ_PROJECT"])
-    gb = estimate_gb(client, *pending[0])
-    print(f"Estimate: {gb:.2f} GB x {len(pending)} chunks = {gb * len(pending):.2f} GB")
-    if not args.download:
-        print("Nothing downloaded. Add --download to fetch the pending chunks.")
-        return
-
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    client = make_client()
     for start, end in pending:
-        df = fetch_chunk(client, start, end)
+        df = run_query(client, QUERY, start, end, MAX_GB_PER_CHUNK)
         if df.empty:
             print(f"{start} to {end}: no rows, file not written")
             continue
