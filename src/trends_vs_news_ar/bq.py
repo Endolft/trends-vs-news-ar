@@ -5,7 +5,7 @@ Every query takes the parameters @start and @end, both inclusive.
 
 import argparse
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pandas as pd
 from google.cloud import bigquery
@@ -36,15 +36,18 @@ def run_query(
     return rows.to_dataframe(create_bqstorage_client=False)
 
 
-def parse_args(description: str) -> argparse.Namespace:
-    """Read --start and --end from the command line."""
+def parse_args(description: str, lag_days: int) -> argparse.Namespace:
+    """Read --start and --end; by default, end is lag_days before today (UTC)."""
+    today = datetime.now(UTC).date()
     parser = argparse.ArgumentParser(description=description)
-    parser.add_argument("--start", type=date.fromisoformat, default=date(2026, 11, 6))
-    parser.add_argument("--end", type=date.fromisoformat, default=date(2026, 12, 11))
+    parser.add_argument("--start", type=date.fromisoformat, required=True)
+    parser.add_argument(
+        "--end", type=date.fromisoformat, default=today - timedelta(days=lag_days)
+    )
     args = parser.parse_args()
     if args.start > args.end:
         parser.error("--start must not be after --end")
     # An unfinished day would be saved incomplete and then skipped forever.
-    if args.end >= datetime.now(UTC).date():
+    if args.end >= today:
         parser.error("--end must be before today (UTC)")
     return args

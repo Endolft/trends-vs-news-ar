@@ -6,6 +6,7 @@ start_timestamp belongs to the cleaning step, not here.
 Run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi
 """
 
+import argparse
 import os
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -17,16 +18,16 @@ from trends_vs_news_ar.storage import save_text
 
 URL = "https://serpapi.com/search.json"
 TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")
-# Wider than a day, so daily runs at different times leave no gaps.
-HOURS = 48
+# Time windows SerpApi accepts. The widest one tolerates up to 7 days without a run.
+HOURS_OPTIONS = (4, 24, 48, 168)
 
 
-def fetch_trending(api_key: str) -> requests.Response:
+def fetch_trending(api_key: str, hours: int) -> requests.Response:
     """Request the trending searches. Errors never include the URL: it has the key."""
     params = {
         "engine": "google_trends_trending_now",
         "geo": "AR",
-        "hours": HOURS,
+        "hours": hours,
         "api_key": api_key,
     }
     try:
@@ -39,13 +40,17 @@ def fetch_trending(api_key: str) -> requests.Response:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Save today's trending searches.")
+    parser.add_argument("--hours", type=int, choices=HOURS_OPTIONS, default=168)
+    args = parser.parse_args()
+
     run_date = datetime.now(TIMEZONE).date()
     path = RAW_DIR / "serpapi" / f"{run_date}.json"
     if path.exists():
         print(f"{path.name} already downloaded, no search used")
         return
 
-    response = fetch_trending(os.environ["SERPAPI_KEY"])
+    response = fetch_trending(os.environ["SERPAPI_KEY"], args.hours)
     data = response.json()
     searches = data.get("trending_searches")
     if not searches:

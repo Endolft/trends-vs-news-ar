@@ -4,7 +4,7 @@ A month-long CSV downloaded from the BigQuery console was missing rows, apparent
 truncated by its size limit. Each chunk is fetched through the API instead and
 saved to its own file in data/raw.
 
-Run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_news
+Run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-11-06
 """
 
 from datetime import date, timedelta
@@ -56,7 +56,7 @@ def chunk_path(start: date, end: date) -> Path:
 
 
 def main() -> None:
-    args = parse_args("Download GDELT news in chunks.")
+    args = parse_args("Download GDELT news in chunks.", lag_days=1)
     chunks = date_chunks(args.start, args.end)
     pending = [chunk for chunk in chunks if not chunk_path(*chunk).exists()]
     print(f"{len(chunks)} chunks, {len(chunks) - len(pending)} already downloaded")

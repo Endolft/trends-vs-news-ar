@@ -1,6 +1,7 @@
 import pandas as pd
 
-from trends_vs_news_ar.paths import RAW_DIR
+from trends_vs_news_ar.paths import COMBINED_DIR, RAW_DIR
+from trends_vs_news_ar.storage import save_csv
 
 
 def combine(
@@ -30,12 +31,12 @@ def main() -> None:
     trends = combine(
         trends_frames, key=["refresh_date", "term"], sort_by=["refresh_date", "term"]
     )
-    trends.to_csv(RAW_DIR / "trends.csv", index=False)
+    save_csv(trends, COMBINED_DIR / "trends.csv")
 
     # --- News  ---
     news_frames = load_csvs("news_*.csv")
     news = combine(news_frames, key=["url"], sort_by=["seen_at", "title"])
-    news.to_csv(RAW_DIR / "news.csv", index=False)
+    save_csv(news, COMBINED_DIR / "news.csv")
 
     print_summary("Trends", sum(len(df) for df in trends_frames), len(trends))
     print_summary("News", sum(len(df) for df in news_frames), len(news))

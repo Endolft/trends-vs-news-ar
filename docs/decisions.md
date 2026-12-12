@@ -34,8 +34,8 @@ Figures come from tests run between 8 and 12 December 2026.
   - **SerpApi** provides the current trends: about 140 per day, each with its start time,
     search volume and category. It only looks back 7 days.
   - **Google's public trends dataset** provides the history: only the top 25 searches of
-    each day, with no volume or category, and about 30 days back. Each day has to be saved
-    before it expires.
+    each day, with no volume or category, and only for the last several weeks. Each day has
+    to be saved before it expires.
 - **Why:** neither source alone covers both the history and the detail.
 - **Alternatives:** Google Trends by term. Its values are relative (0 to 100) and change
   with the requested range, which makes it impossible to load data day by day.
@@ -51,8 +51,9 @@ Figures come from tests run between 8 and 12 December 2026.
   - Data moves through layers: as received → clean → loaded into the warehouse.
   - News is downloaded with a script in 5-day chunks, with a cost limit per query. If a
     chunk already exists it is skipped, so an interrupted run resumes where it left off.
-  - Each daily trends download asks for a window longer than one day, and the cleaning
-    step keeps only what started that day. This way, if a run is late, no gaps are left.
+  - Each SerpApi download asks for the last 7 days. A day is processed only once it has
+    ended, and the downloaded files are joined before cleaning. This way, if a run is
+    late, no gaps are left.
 - **Why:** if the cleaning has a bug, it is repeated from the raw data. Running the same
   day twice never duplicates data or spends a search.
 - **Consequences:**
