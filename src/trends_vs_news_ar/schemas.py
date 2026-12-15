@@ -36,8 +36,13 @@ class SearchMetadata(TypedDict):
     created_at: str  # download time, as "2026-12-12 23:04:50 UTC"
 
 
+class SearchParameters(TypedDict):
+    hours: int  # window of the request, counted back from created_at
+
+
 class SerpApiResponse(TypedDict):
     search_metadata: SearchMetadata
+    search_parameters: SearchParameters
     trending_searches: list[TrendingSearch]
 
 
@@ -82,7 +87,7 @@ TRENDS = {
 }
 
 SERPAPI = {
-    "snapshot_date": DAY,
+    "date": DAY,  # an Argentine day the trend was alive on; one row per day
     "query": "str",
     "active": "bool",
     "search_volume": "int64",
@@ -91,8 +96,8 @@ SERPAPI = {
     "start": LOCAL_TIME,
     "start_utc": UTC_TIME,
     "end": LOCAL_TIME,  # empty while the trend is still active
-    "duration_minutes": "Int64",  # Int64 allows empty values; int64 does not
-    "date": DAY,
+    "duration_minutes": "Int64",  # nullable, like end
+    "start_date": DAY,
 }
 
 

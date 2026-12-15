@@ -4,7 +4,7 @@ A month-long CSV downloaded from the BigQuery console was missing rows, apparent
 truncated by its size limit. Each chunk is fetched through the API instead and
 saved to its own file in data/raw.
 
-Days are Argentine days. Run it after noon, so the last hours of yesterday are loaded.
+Days are Argentine days. By default it goes up to yesterday, so it can run after 00:00.
 
 Run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-11-06
 """

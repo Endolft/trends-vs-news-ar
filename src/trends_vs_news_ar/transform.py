@@ -5,6 +5,7 @@ Run after initial_load:  uv run python -m trends_vs_news_ar.transform
 
 import pandas as pd
 
+from trends_vs_news_ar.initial_load import load_serpapi
 from trends_vs_news_ar.paths import COMBINED_DIR, STAGING_DIR
 from trends_vs_news_ar.schemas import (
     NEWS,
@@ -29,14 +30,20 @@ def main() -> None:
     check(trends, TRENDS, "trends")
     save_parquet(trends, STAGING_DIR / "trends.parquet")
 
-    # --- Trends (SerpApi) ---
-    serpapi = clean_serpapi(pd.read_parquet(COMBINED_DIR / "serpapi.parquet"))
+    # --- Trends (SerpApi), from the per-day files ---
+    days = sorted((COMBINED_DIR / "serpapi").glob("date=*.parquet"))
+    serpapi = clean_serpapi(pd.concat(map(pd.read_parquet, days), ignore_index=True))
     check(serpapi, SERPAPI, "serpapi")
     save_parquet(serpapi, STAGING_DIR / "serpapi.parquet")
+
+    # Trends that fall in no covered day, e.g. ones that ended before the first one.
+    raw = pd.concat(load_serpapi()).drop_duplicates(["query", "start_timestamp"])
+    kept = serpapi.drop_duplicates(["query", "start"])
 
     print(f"News: {len(news)} rows")
     print(f"Trends: {len(trends)} rows")
     print(f"SerpApi: {len(serpapi)} rows")
+    print(f"SerpApi: {len(raw) - len(kept)} trends from raw in no day")
     print("Transform completed successfully.")
 
 

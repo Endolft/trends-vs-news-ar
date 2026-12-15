@@ -1,7 +1,7 @@
-"""Save today's Google "Trending Now" searches for Argentina, using SerpApi.
+"""Download Google "Trending Now" searches for Argentina through SerpApi.
 
-The raw JSON is stored untouched, one file per run date. Filtering by
-start_timestamp belongs to the cleaning step, not here.
+The JSON is saved as it comes, one file per run date. Which day each trend
+belongs to is decided later, in staging.
 
 Daily run:     uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi
 Catch-up run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi --hours 168
@@ -43,7 +43,9 @@ def fetch_trending(api_key: str, hours: int) -> requests.Response:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Read --hours from the command line; argparse rejects any other value."""
-    parser = argparse.ArgumentParser(description="Save today's trending searches.")
+    parser = argparse.ArgumentParser(
+        description="Download trending searches for Argentina."
+    )
     parser.add_argument("--hours", type=int, choices=HOURS_OPTIONS, default=24)
     return parser.parse_args(argv)
 

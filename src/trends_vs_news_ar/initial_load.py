@@ -4,16 +4,18 @@ import pandas as pd
 
 from trends_vs_news_ar.paths import COMBINED_DIR, RAW_DIR
 from trends_vs_news_ar.schemas import NEWS_RAW, TRENDS_RAW, SerpApiResponse, check
-from trends_vs_news_ar.staging import TIMEZONE
+from trends_vs_news_ar.staging import TIMEZONE, assign_days
 from trends_vs_news_ar.storage import save_csv, save_parquet
 
 
 def combine(
     frames: list[pd.DataFrame], key: list[str], sort_by: list[str]
 ) -> pd.DataFrame:
-    """Join several DataFrames , drop duplicated rows and sort."""
+    """Concatenate the frames, drop duplicates on key and sort."""
     df = pd.concat(frames, axis=0, ignore_index=True)
-    df = df.drop_duplicates(subset=key)
+    # The first row is kept: callers pass the frames in priority order. For SerpApi
+    # that is the newest download first (see load_serpapi).
+    df = df.drop_duplicates(subset=key, keep="first")
     df = df.sort_values(by=sort_by, ascending=False)
     return df
 
@@ -37,25 +39,37 @@ def load_serpapi() -> list[pd.DataFrame]:
         df = pd.DataFrame(data["trending_searches"])
         df["downloaded_at"] = downloaded_at
         df["snapshot_date"] = downloaded_at.tz_convert(TIMEZONE).date()
+        df["hours"] = data["search_parameters"]["hours"]
         frames.append(df)
     # File names do not follow download order: 2026-12-12_48h.json is the older one.
     return sorted(frames, key=lambda df: df["downloaded_at"].iloc[0], reverse=True)
 
 
+def serpapi_by_day(downloads: list[pd.DataFrame]) -> pd.DataFrame:
+    """Rows of every download, assigned to the days each trend was alive on.
+
+    The downloads come newest first, so combine keeps the newest for each day.
+    """
+    return combine(
+        [assign_days(download) for download in downloads],
+        key=["date", "query", "start_timestamp"],
+        sort_by=["date", "start_timestamp"],
+    )
+
+
 def print_summary(name: str, rows_in: int, rows_out: int) -> None:
-    """Print how many rows were read, kept and dropped as duplicates."""
     print(f"{name}: {rows_in} read, {rows_out} kept, {rows_in - rows_out} duplicates")
 
 
 def main() -> None:
-    # --- Trends  ---
+    # --- Trends ---
     trends_frames = load_csvs("trends_*.csv", TRENDS_RAW)
     trends = combine(
         trends_frames, key=["refresh_date", "term"], sort_by=["refresh_date", "term"]
     )
     save_csv(trends, COMBINED_DIR / "trends.csv")
 
-    # --- News  ---
+    # --- News ---
     news_frames = load_csvs("news_*.csv", NEWS_RAW)
     news = combine(news_frames, key=["url"], sort_by=["seen_at", "title"])
     save_csv(news, COMBINED_DIR / "news.csv")
@@ -70,11 +84,20 @@ def main() -> None:
         sort_by=["snapshot_date", "start_timestamp"],
     )
     # Parquet keeps the nested fields (categories, trend_breakdown) as lists.
+    # This file, one snapshot per download day, stays until the per-day files below
+    # are approved.
     save_parquet(serpapi, COMBINED_DIR / "serpapi.parquet")
+
+    # --- SerpApi, one file per day the trends were alive ---
+    # Same function for the history and for the daily run.
+    serpapi_days = serpapi_by_day(serpapi_frames)
+    for day, rows in serpapi_days.groupby("date"):
+        save_parquet(rows, COMBINED_DIR / "serpapi" / f"date={day}.parquet")
 
     print_summary("Trends", sum(len(df) for df in trends_frames), len(trends))
     print_summary("News", sum(len(df) for df in news_frames), len(news))
     print_summary("SerpApi", sum(len(df) for df in serpapi_frames), len(serpapi))
+    print(f"SerpApi by day: {serpapi_days['date'].nunique()} days")
     print("Initial load completed successfully.")
 
 

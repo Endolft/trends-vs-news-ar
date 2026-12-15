@@ -1,4 +1,4 @@
-"""Safe file writing shared by the fetch scripts."""
+"""File writes go through a .tmp file, so a crash never leaves half a file."""
 
 from pathlib import Path
 
