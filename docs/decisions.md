@@ -64,7 +64,25 @@ Figures come from tests run between 8 and 12 December 2026.
   - If the pipeline stops for more than 7 days, the SerpApi data for those days is lost.
   - The raw files are not in Git, so a backup copy is kept elsewhere.
 
-## 4. What the data can and cannot say
+## 4. The pipeline runs daily, after the Argentine day ends
+
+- **Context:** SerpApi takes no date: it only returns the trends of the last 4, 24, 48 or
+  168 hours, counted back from the request. GDELT stores times in UTC, so an Argentine day
+  spans two UTC days and ends at 03:00 UTC of the next one.
+- **Decision:**
+  - The daily run starts at 00:00 Argentina time and processes the day that just ended.
+  - SerpApi is requested with `hours=24` in the daily run, and with `hours=168` in
+    manual or catch-up runs.
+  - The news task waits, with retries, until the first 3 hours (UTC) of the next day are
+    loaded in BigQuery.
+- **Why:** at 00:00 the last 24 hours are exactly the day that just ended, and a day is
+  only processed once it is complete.
+- **Consequences:**
+  - A run that starts late leaves out the first minutes of the day, which only a catch-up
+    run with `hours=168` recovers.
+  - The news of a day are ready a few hours after midnight, not at 00:00.
+
+## 5. What the data can and cannot say
 
 - Trends measure what people **search for**, not what they read.
 - News is what GDELT captured from the listed outlets, not everything published.
