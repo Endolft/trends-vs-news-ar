@@ -9,12 +9,15 @@ TIMEZONE = "America/Argentina/Buenos_Aires"
 
 
 def clean_news(df: pd.DataFrame) -> pd.DataFrame:
-    """Decode the titles and turn seen_at into a local date and time."""
-    seen_at = pd.to_datetime(df["seen_at"].astype(str), format="%Y%m%d%H%M%S", utc=True)
-    seen_at = seen_at.dt.tz_convert(TIMEZONE)
+    """Decode the titles and add the local date and time, keeping the UTC time."""
+    seen_at_utc = pd.to_datetime(
+        df["seen_at"].astype(str), format="%Y%m%d%H%M%S", utc=True
+    )
+    seen_at = seen_at_utc.dt.tz_convert(TIMEZONE)
     return df.assign(
         title=df["title"].map(html.unescape, na_action="ignore"),
         seen_at=seen_at,
+        seen_at_utc=seen_at_utc,
         date=seen_at.dt.date,
     )
 
@@ -25,23 +28,32 @@ def clean_trends(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def clean_serpapi(df: pd.DataFrame) -> pd.DataFrame:
-    """Keep the useful columns and turn the timestamps into local dates and times.
+    """Keep the useful columns, with local times, the UTC start and the duration.
 
-    end_timestamp is empty for trends that were still active when downloaded.
+    end and duration_minutes are empty for trends still active when downloaded.
     """
     df = df[
         [
+            "snapshot_date",
             "query",
             "start_timestamp",
             "end_timestamp",
             "active",
             "search_volume",
             "increase_percentage",
+            "categories",
         ]
     ]
-    start = pd.to_datetime(df["start_timestamp"], unit="s", utc=True)
-    start = start.dt.tz_convert(TIMEZONE)
-    end = pd.to_datetime(df["end_timestamp"], unit="s", utc=True)
-    end = end.dt.tz_convert(TIMEZONE)
-    df = df.assign(start=start, end=end, date=start.dt.date)
+    start_utc = pd.to_datetime(df["start_timestamp"], unit="s", utc=True)
+    end_utc = pd.to_datetime(df["end_timestamp"], unit="s", utc=True)
+    minutes = (end_utc - start_utc).dt.total_seconds() // 60
+    start = start_utc.dt.tz_convert(TIMEZONE)
+    df = df.assign(
+        categories=df["categories"].map(lambda cats: [cat["name"] for cat in cats]),
+        start=start,
+        start_utc=start_utc,
+        end=end_utc.dt.tz_convert(TIMEZONE),
+        duration_minutes=minutes.astype("Int64"),
+        date=start.dt.date,
+    )
     return df.drop(columns=["start_timestamp", "end_timestamp"])

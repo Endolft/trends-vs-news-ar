@@ -1,7 +1,11 @@
+import json
+
 import pandas as pd
 
 from trends_vs_news_ar.paths import COMBINED_DIR, RAW_DIR
-from trends_vs_news_ar.storage import save_csv
+from trends_vs_news_ar.schemas import NEWS_RAW, TRENDS_RAW, SerpApiResponse, check
+from trends_vs_news_ar.staging import TIMEZONE
+from trends_vs_news_ar.storage import save_csv, save_parquet
 
 
 def combine(
@@ -14,10 +18,28 @@ def combine(
     return df
 
 
-def load_csvs(pattern: str) -> list[pd.DataFrame]:
-    """Read every csv in data/raw that matches the pattern and return a list of DataFrames."""
-    csvs = list(RAW_DIR.glob(pattern))
-    return [pd.read_csv(csv) for csv in csvs]
+def load_csvs(pattern: str, schema: dict[str, str]) -> list[pd.DataFrame]:
+    """Read every csv in data/raw that matches the pattern, with the schema's types."""
+    frames = []
+    for csv in RAW_DIR.glob(pattern):
+        df = pd.read_csv(csv, dtype=schema)
+        check(df, schema, csv.name)
+        frames.append(df)
+    return frames
+
+
+def load_serpapi() -> list[pd.DataFrame]:
+    """Read every SerpApi JSON in data/raw as it comes, newest download first."""
+    frames = []
+    for path in RAW_DIR.glob("serpapi/*.json"):
+        data: SerpApiResponse = json.loads(path.read_text(encoding="utf-8"))
+        downloaded_at = pd.Timestamp(data["search_metadata"]["created_at"])
+        df = pd.DataFrame(data["trending_searches"])
+        df["downloaded_at"] = downloaded_at
+        df["snapshot_date"] = downloaded_at.tz_convert(TIMEZONE).date()
+        frames.append(df)
+    # File names do not follow download order: 2026-12-12_48h.json is the older one.
+    return sorted(frames, key=lambda df: df["downloaded_at"].iloc[0], reverse=True)
 
 
 def print_summary(name: str, rows_in: int, rows_out: int) -> None:
@@ -27,19 +49,32 @@ def print_summary(name: str, rows_in: int, rows_out: int) -> None:
 
 def main() -> None:
     # --- Trends  ---
-    trends_frames = load_csvs("trends_*.csv")
+    trends_frames = load_csvs("trends_*.csv", TRENDS_RAW)
     trends = combine(
         trends_frames, key=["refresh_date", "term"], sort_by=["refresh_date", "term"]
     )
     save_csv(trends, COMBINED_DIR / "trends.csv")
 
     # --- News  ---
-    news_frames = load_csvs("news_*.csv")
+    news_frames = load_csvs("news_*.csv", NEWS_RAW)
     news = combine(news_frames, key=["url"], sort_by=["seen_at", "title"])
     save_csv(news, COMBINED_DIR / "news.csv")
 
+    # --- SerpApi ---
+    # Each day's download is a snapshot and is kept whole. Within the same day, the
+    # newest download comes first, so combine keeps it.
+    serpapi_frames = load_serpapi()
+    serpapi = combine(
+        serpapi_frames,
+        key=["snapshot_date", "query", "start_timestamp"],
+        sort_by=["snapshot_date", "start_timestamp"],
+    )
+    # Parquet keeps the nested fields (categories, trend_breakdown) as lists.
+    save_parquet(serpapi, COMBINED_DIR / "serpapi.parquet")
+
     print_summary("Trends", sum(len(df) for df in trends_frames), len(trends))
     print_summary("News", sum(len(df) for df in news_frames), len(news))
+    print_summary("SerpApi", sum(len(df) for df in serpapi_frames), len(serpapi))
     print("Initial load completed successfully.")
 
 

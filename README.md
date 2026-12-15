@@ -25,16 +25,35 @@ de Google Cloud con acceso a BigQuery.
    # Tendencias de los últimos 7 días (usa 1 búsqueda de SerpApi). Correr a diario.
    uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi
 
-   # Historial de noticias y tendencias (BigQuery)
-   uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-12-01 --end 2026-12-05
-   uv run --env-file .env python -m trends_vs_news_ar.fetch_trends_bq --start 2026-12-01 --end 2026-12-05
+   # Noticias (BigQuery), por día argentino. Correr después del mediodía:
+   # por defecto baja hasta ayer.
+   uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-12-01
+
+   # Historial de tendencias (BigQuery). Google publica con demora:
+   # por defecto baja hasta 3 días atrás.
+   uv run --env-file .env python -m trends_vs_news_ar.fetch_trends_bq --start 2026-12-01
    ```
 
-4. Unir el historial en `data/combined/`:
+4. Unir los archivos de cada fuente en `data/combined/`, sin duplicados:
 
    ```bash
    uv run python -m trends_vs_news_ar.initial_load
    ```
+
+5. Limpiar los datos y guardarlos como Parquet en `data/staging/`:
+
+   ```bash
+   uv run python -m trends_vs_news_ar.transform
+   ```
+
+   Si una tabla no tiene las columnas y tipos de `schemas.py`, se corta con un error.
+
+Para correr los tests y el linter, igual que en el CI:
+
+```bash
+uv run pytest
+uv run ruff check .
+```
 
 Lo que ya está descargado no se vuelve a bajar. Las decisiones de diseño están en
 [docs/decisions.md](docs/decisions.md).
