@@ -4,6 +4,8 @@ A month-long CSV downloaded from the BigQuery console was missing rows, apparent
 truncated by its size limit. Each chunk is fetched through the API instead and
 saved to its own file in data/raw.
 
+Days are Argentine days. Run it after noon, so the last hours of yesterday are loaded.
+
 Run:  uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-11-06
 """
 
@@ -15,9 +17,10 @@ from trends_vs_news_ar.paths import RAW_DIR
 from trends_vs_news_ar.storage import save_csv
 
 CHUNK_DAYS = 5
-MAX_GB_PER_CHUNK = 5
+MAX_GB_PER_CHUNK = 6
 
-# @start and @end are both inclusive.
+# @start and @end are Argentine days, both inclusive. Partitions are UTC days, so one
+# more is read: an Argentine day ends at 03:00 UTC of the next one.
 QUERY = """
 SELECT
   DATE AS seen_at,
@@ -26,7 +29,11 @@ SELECT
   DocumentIdentifier AS url
 FROM `gdelt-bq.gdeltv2.gkg_partitioned`
 WHERE _PARTITIONTIME >= TIMESTAMP(@start)
-  AND _PARTITIONTIME < TIMESTAMP(DATE_ADD(@end, INTERVAL 1 DAY))
+  AND _PARTITIONTIME < TIMESTAMP(DATE_ADD(@end, INTERVAL 2 DAY))
+  AND DATE(
+    PARSE_TIMESTAMP('%Y%m%d%H%M%S', CAST(DATE AS STRING)),
+    'America/Argentina/Buenos_Aires'
+  ) BETWEEN @start AND @end
   AND SourceCommonName IN (
     SELECT Domain
     FROM `gdelt-bq.extra.sourcesbycountry`

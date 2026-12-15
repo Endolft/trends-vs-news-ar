@@ -51,6 +51,9 @@ Figures come from tests run between 8 and 12 December 2026.
   - Data moves through layers: as received → clean → loaded into the warehouse.
   - News is downloaded with a script in 5-day chunks, with a cost limit per query. If a
     chunk already exists it is skipped, so an interrupted run resumes where it left off.
+  - News days are Argentine days, downloaded the day after they end, after noon.
+    GDELT stores times in UTC, so an Argentine day ends at 03:00 UTC of the next day;
+    by noon those hours are already loaded.
   - Each SerpApi download asks for the last 7 days. A day is processed only once it has
     ended, and the downloaded files are joined before cleaning. This way, if a run is
     late, no gaps are left.
