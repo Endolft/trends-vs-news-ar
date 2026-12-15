@@ -118,6 +118,12 @@ def test_an_active_trend_counts_on_the_day():
     assert assign_days(download)["date"].tolist() == [date(2026, 12, 9)]
 
 
+def test_a_download_without_trends_gives_no_rows():
+    download = make_serpapi(start="2026-12-09 10:00").iloc[:0]
+
+    assert assign_days(download).empty
+
+
 # The rule uses < for the start and >= for the end; one minute off changes the day.
 def test_the_edges_of_the_day():
     ends_at_midnight = make_serpapi(start="2026-12-08 22:00", end="2026-12-09 00:00")

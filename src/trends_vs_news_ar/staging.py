@@ -52,6 +52,8 @@ def assign_days(download: pd.DataFrame) -> pd.DataFrame:
 
     Alive means it started before the day ended and had not ended before it began.
     """
+    if download.empty:  # a download with no trends has no time to read below
+        return download
     days = covered_days(download["downloaded_at"].iloc[0], download["hours"].iloc[0])
     # explode repeats the index, so it is reset to keep the filter below aligned.
     df = download.assign(date=[days] * len(download)).explode("date")

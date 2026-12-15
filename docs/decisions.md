@@ -48,15 +48,14 @@ Figures come from tests run between 8 and 12 December 2026.
   exporting from the BigQuery web console silently lost rows: a 33-day export had 35,947
   lines, against about 6,000 per day in a short export, and a whole day was missing.
 - **Decision:**
-  - Data moves through layers: as received → clean → loaded into the warehouse.
+  - Data moves through layers: as received (`raw`) → joined without duplicates
+    (`combined`) → clean (`staging`) → loaded into the warehouse.
   - News is downloaded with a script in 5-day chunks, with a cost limit per query. If a
     chunk already exists it is skipped, so an interrupted run resumes where it left off.
-  - News days are Argentine days, downloaded the day after they end, after noon.
-    GDELT stores times in UTC, so an Argentine day ends at 03:00 UTC of the next day;
-    by noon those hours are already loaded.
-  - Each SerpApi download asks for the last 7 days. A day is processed only once it has
-    ended, and the downloaded files are joined before cleaning. This way, if a run is
-    late, no gaps are left.
+  - News days are Argentine days, and a day is only downloaded once it has ended (see 4).
+  - SerpApi downloads are never overwritten: the daily run and the catch-up runs save
+    separate files, and all of them are joined before cleaning. If a run is missed, a
+    later run with `hours=168` fills the gap.
 - **Why:** if the cleaning has a bug, it is repeated from the raw data. Running the same
   day twice never duplicates data or spends a search.
 - **Consequences:**
@@ -73,16 +72,38 @@ Figures come from tests run between 8 and 12 December 2026.
   - The daily run starts at 00:00 Argentina time and processes the day that just ended.
   - SerpApi is requested with `hours=24` in the daily run, and with `hours=168` in
     manual or catch-up runs.
-  - The news task waits, with retries, until the first 3 hours (UTC) of the next day are
-    loaded in BigQuery.
+  - The news task waits, with retries, until BigQuery has the news up to 03:00 UTC.
 - **Why:** at 00:00 the last 24 hours are exactly the day that just ended, and a day is
   only processed once it is complete.
 - **Consequences:**
   - A run that starts late leaves out the first minutes of the day, which only a catch-up
     run with `hours=168` recovers.
-  - The news of a day are ready a few hours after midnight, not at 00:00.
+  - The news of a day are ready a few minutes after midnight, not at 00:00: GDELT loads
+    its data every 15 minutes, and in the tests it arrived about a minute later.
 
-## 5. What the data can and cannot say
+## 5. A SerpApi trend counts on every day it was alive
+
+- **Context:** each trend has a start and, once it is over, an end. Many last more than
+  one day. A download only lists the trends of its window, with their figures at the
+  time of the download.
+- **Decision:**
+  - A trend belongs to a day if it started before the day ended and had not ended
+    before the day started. Active trends have no end yet. It gets one row per day.
+  - A download only fills the Argentine days that ended inside its window.
+  - When two downloads cover the same day, the newest one is kept. Order comes from the
+    download time in the JSON, not from the file name.
+  - Each day is saved to its own file in `data/combined/serpapi/`.
+- **Why:** a trend that goes past midnight was part of what people searched on both
+  days. Counting it only on its start day would hide it from the second one.
+- **Consequences:**
+  - `search_volume`, `active` and `end` are those at the time of the download, not those
+    of the day. In a 168-hour download, an old day can show a volume reached days later.
+  - The first day of a window is partial when the window does not start at 00:00. The
+    168-hour download of 12 December at 20:04 (Argentina) covers 5 December only from
+    20:04 on. Nothing in the data marks that day as partial yet. In the daily run, the
+    gap is only the first seconds of the day.
+
+## 6. What the data can and cannot say
 
 - Trends measure what people **search for**, not what they read.
 - News is what GDELT captured from the listed outlets, not everything published.
