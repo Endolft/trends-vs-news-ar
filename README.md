@@ -1,44 +1,70 @@
 # trends-vs-news-ar
 
-Pipeline de datos que compara lo que se busca en Google en Argentina
-con lo que publican sus medios digitales.
+Data pipeline that compares what people in Argentina search for on Google with
+what Argentine news sites publish.
 
-## Pregunta
+## Question
 
-¿Cuánto acompañan los diarios argentinos lo que la gente busca?
+How closely do Argentine news outlets follow what people are searching for?
 
-## Fuentes
+## Sources
 
-- SerpApi (Google Trends, Trending Now): tendencias diarias.
-- BigQuery: historial de Google Trends y noticias de GDELT.
+- SerpApi (Google Trends, Trending Now): daily trending searches.
+- BigQuery: Google Trends history and GDELT news.
 
-## Cómo correrlo
+## How to run it
 
-Requiere [uv](https://docs.astral.sh/uv/), una clave de SerpApi y una cuenta de servicio
-de Google Cloud con acceso a BigQuery.
+You need [uv](https://docs.astral.sh/uv/), a SerpApi key and a Google Cloud service
+account with BigQuery access.
 
-1. Instalar las dependencias: `uv sync`
-2. Copiar `.env.example` a `.env` y completar los tres valores.
-3. Descargar los datos en `data/raw/`:
+1. Install the dependencies: `uv sync`
+2. Copy `.env.example` to `.env` and fill in the three values.
+3. Download the data into `data/raw/`. Days are Argentine days, and every script
+   only downloads days that are already over:
 
    ```bash
-   # Tendencias de los últimos 7 días (usa 1 búsqueda de SerpApi). Correr a diario.
+   # Trending searches of the last 24 hours (1 SerpApi search). Run daily at 00:00.
    uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi
 
-   # Historial de noticias y tendencias (BigQuery)
-   uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-12-01 --end 2026-12-05
-   uv run --env-file .env python -m trends_vs_news_ar.fetch_trends_bq --start 2026-12-01 --end 2026-12-05
+   # After missed runs: the last 7 days, saved to a separate file.
+   uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi --hours 168
+
+   # News (BigQuery). By default it goes up to yesterday.
+   uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-12-01
+
+   # Trends history (BigQuery). Google publishes it late, so by default it goes
+   # up to 3 days ago.
+   uv run --env-file .env python -m trends_vs_news_ar.fetch_trends_bq --start 2026-12-01
    ```
 
-4. Unir el historial en `data/combined/`:
+4. Combine the files of each source into `data/combined/`, without duplicates.
+   SerpApi trends are split into one file per day they were alive on
+   (`data/combined/serpapi/date=YYYY-MM-DD.parquet`):
 
    ```bash
    uv run python -m trends_vs_news_ar.initial_load
    ```
 
-Lo que ya está descargado no se vuelve a bajar. Las decisiones de diseño están en
+5. Clean the data and save it as Parquet in `data/staging/`:
+
+   ```bash
+   uv run python -m trends_vs_news_ar.transform
+   ```
+
+   It stops with an error if a table does not have the columns and types in
+   `schemas.py`.
+
+To run the tests and the linter, as CI does:
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+Files already downloaded are not downloaded again. Design decisions are in
 [docs/decisions.md](docs/decisions.md).
 
-## Estado
+## Status
 
-En desarrollo.
+In progress.
