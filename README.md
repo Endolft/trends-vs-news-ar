@@ -40,22 +40,19 @@ account with BigQuery access.
    they wait until about 01:30. On 14 Dec the previous day was already in BigQuery
    at 00:43.
 
-4. Combine the files of each source into `data/combined/`, without duplicates.
-   SerpApi trends are split into one file per day they were alive on
-   (`data/combined/serpapi/date=YYYY-MM-DD.parquet`):
+4. Clean the data and save it in `data/staging/<source>/date=YYYY-MM-DD.parquet`,
+   one file per source and day:
 
    ```bash
-   uv run python -m trends_vs_news_ar.initial_load
+   # One day. The DAG runs this after the downloads.
+   uv run python -m trends_vs_news_ar.transform --day 2026-12-16
+
+   # Several days at once.
+   uv run python -m trends_vs_news_ar.transform --from 2026-12-06 --to 2026-12-16
    ```
 
-5. Clean the data and save it as Parquet in `data/staging/`:
-
-   ```bash
-   uv run python -m trends_vs_news_ar.transform
-   ```
-
-   It stops with an error if a table does not have the columns and types in
-   `schemas.py`.
+   It stops without writing anything if a source has no rows for one of the days, or
+   if a table does not have the columns and types in `schemas.py`.
 
 To run the tests and the linter, as CI does:
 

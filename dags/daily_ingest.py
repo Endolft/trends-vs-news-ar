@@ -37,3 +37,10 @@ with DAG(
         retries=6,
         retry_delay=timedelta(minutes=15),
     )
+
+    stage_day = BashOperator(
+        task_id="stage_day",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.transform --day {DAY}",
+    )
+
+    [fetch_serpapi, fetch_news, fetch_trends] >> stage_day
