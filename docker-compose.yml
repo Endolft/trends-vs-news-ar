@@ -1,5 +1,5 @@
-# Configuración compartida por todos los servicios de Airflow. "&airflow-common" le pone
-# un nombre para reusarla abajo con "<<: *airflow-common".
+# Configuration shared by all the Airflow services. "&airflow-common" gives it
+# a name to reuse it below with "<<: *airflow-common".
 x-airflow-common: &airflow-common
   image: trends-vs-news-ar-airflow
   pull_policy: never
@@ -7,7 +7,7 @@ x-airflow-common: &airflow-common
   env_file: .env
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    # Login con usuario y contraseña guardados en la base de metadatos.
+    # Login with user and password stored in the metadata database.
     AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@postgres/airflow
     AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
@@ -27,7 +27,7 @@ x-airflow-common: &airflow-common
       condition: service_healthy
 
 services:
-  # Base de metadatos de Airflow.
+  # Airflow metadata database.
   postgres:
     image: postgres:16
     environment:
@@ -42,7 +42,7 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # Corre una vez y termina: crea o actualiza las tablas y el usuario de la web.
+  # Runs once and ends: creates or updates the tables and the web user.
   airflow-init:
     <<: *airflow-common
     build: .
@@ -54,14 +54,14 @@ services:
       _AIRFLOW_WWW_USER_USERNAME: airflow
       _AIRFLOW_WWW_USER_PASSWORD: airflow
 
-  # Interfaz web y API, en http://localhost:8080.
+  # Web interface and API, at http://localhost:8080.
   airflow-apiserver:
     <<: *airflow-common
     command: api-server
     ports:
       - "8080:8080"
     restart: unless-stopped
-    # Espera a Postgres y a que airflow-init haya terminado sin error.
+    # Waits for Postgres and for airflow-init to have finished without error.
     depends_on:
       <<: *airflow-depends-on
       airflow-init:
