@@ -62,6 +62,7 @@ def python_value(value):
 
 
 def records(df: pd.DataFrame) -> list[tuple]:
+    """The rows as tuples of plain Python values, ready for execute_values."""
     return [
         tuple(python_value(v) for v in row)
         for row in df.astype(object).itertuples(index=False)
@@ -84,6 +85,7 @@ def parse_args(argv: list[str] | None = None) -> tuple[list[date], bool]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Load the staging of the given days into Redshift, all or nothing."""
     days, every_file = parse_args(argv)
     paths = {(s, d): day_path(s, d) for s in SILVER for d in days}
 

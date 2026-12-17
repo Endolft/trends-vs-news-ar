@@ -37,8 +37,8 @@ account with BigQuery access and a Redshift user that can create tables in its s
    ```
 
    In Airflow, `fetch_news` and `fetch_trends` retry 6 times, every 15 minutes, so
-   they wait until about 01:30. On 14 Dec the previous day was already in BigQuery
-   at 00:43.
+   they wait until about 01:30. In two checks the previous day was already in
+   BigQuery at 00:43 (14 Dec) and at 00:27 (17 Dec).
 
 4. Clean the data and save it in `data/staging/<source>/date=YYYY-MM-DD.parquet`,
    one file per source and day:
@@ -94,7 +94,7 @@ In progress.
 1. Create `.env` as in the steps above. `GOOGLE_APPLICATION_CREDENTIALS` must be the path
    of the service-account JSON on your machine; it is mounted read-only into the container.
 2. Start everything: `docker compose up --build -d`
-3. Open Airflow at http://localhost:8080 (CONFIRM port and how to log in) and unpause the
+3. Open Airflow at http://localhost:8080 and unpause the
    `daily_ingest` DAG.
 4. Stop it with `docker compose down`. Do not add `-v`: it deletes the volume with
    Airflow's metadata.
@@ -133,16 +133,19 @@ run at a time. Every task can run twice for the same day without duplicating dat
 
 ## What each file does
 
-| File                                                   | What it does                                                              |
-| ------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `fetch_serpapi.py`                                     | Downloads trending searches from SerpApi                                  |
-| `fetch_news.py`                                        | Downloads news from GDELT in BigQuery                                     |
-| `fetch_trends_bq.py`                                   | Downloads the Google Trends top terms from BigQuery                       |
-| `transform.py`                                         | Cleans the raw data and writes the staging files                          |
-| `load.py`                                              | Loads staging days into Redshift (delete the day, insert it again)        |
-| `warehouse.py`                                         | Redshift connection, table definitions and batched inserts                |
-| `schemas.py`                                           | Columns and types of every staging table                                  |
-| `paths.py`                                             | Folders used by the project                                               |
-| `bq.py`, `storage.py`, `staging.py`, `initial_load.py` | CONFIRM: one line each                                                    |
-| `dags/daily_ingest.py`                                 | The Airflow DAG                                                           |
-| `Dockerfile`, `docker-compose.yml`                     | Airflow and its database, with the project in its own virtual environment |
+| File                               | What it does                                                              |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| `fetch_serpapi.py`                 | Downloads trending searches from SerpApi                                  |
+| `fetch_news.py`                    | Downloads news from GDELT in BigQuery                                     |
+| `fetch_trends_bq.py`               | Downloads the Google Trends top terms from BigQuery                       |
+| `transform.py`                     | Cleans the raw data and writes the staging files                          |
+| `load.py`                          | Loads staging days into Redshift (delete the day, insert it again)        |
+| `warehouse.py`                     | Redshift connection, table definitions and batched inserts                |
+| `schemas.py`                       | Columns and types of every staging table                                  |
+| `paths.py`                         | Folders used by the project                                               |
+| `bq.py`                            | BigQuery client and arguments shared by the fetch scripts                 |
+| `storage.py`                       | Writes files through a `.tmp` file, so a crash never leaves half a file   |
+| `staging.py`                       | Cleaning steps for each source and the days a SerpApi trend belongs to    |
+| `initial_load.py`                  | Reads and merges all raw downloads; `transform` uses its functions        |
+| `dags/daily_ingest.py`             | The Airflow DAG                                                           |
+| `Dockerfile`, `docker-compose.yml` | Airflow and its database, with the project in its own virtual environment |
