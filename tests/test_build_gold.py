@@ -1,0 +1,142 @@
+import re
+from datetime import date
+
+import psycopg2
+import pytest
+from test_warehouse import render
+
+from trends_vs_news_ar import build_gold as gold
+from trends_vs_news_ar.warehouse import TABLES, create_table_sql
+
+DAY = date(2026, 12, 10)
+
+
+class FakeCursor:
+    """Records each statement; fails on the first one that contains `fail_on`."""
+
+    def __init__(self, conn):
+        self.conn = conn
+        self.rowcount = 3
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, query, params=None):
+        text = render(query)
+        if self.conn.fail_on and self.conn.fail_on in text:
+            raise psycopg2.Error("boom")
+        self.conn.executed.append((text, params))
+
+    def fetchall(self):
+        return [(day,) for day in self.conn.silver_days]
+
+
+class FakeConnection:
+    def __init__(self, fail_on=None, silver_days=()):
+        self.fail_on = fail_on
+        self.silver_days = silver_days
+        self.executed = []
+        self.commits = 0
+        self.rollbacks = 0
+
+    def cursor(self):
+        return FakeCursor(self)
+
+    def commit(self):
+        self.commits += 1
+
+    def rollback(self):
+        self.rollbacks += 1
+
+    def close(self):
+        pass
+
+
+def target(text: str) -> tuple[str, str]:
+    """What a statement does and to which table, e.g. ("DELETE FROM", "gold_...")."""
+    return re.search(r'(DELETE FROM|INSERT INTO) "1schema"\."(\w+)"', text).groups()
+
+
+def test_each_table_is_deleted_before_it_is_built_and_committed_once():
+    conn = FakeConnection()
+
+    rows = gold.build_gold(conn, "1schema", [DAY])
+
+    assert [target(text) for text, _ in conn.executed] == [
+        ("DELETE FROM", "gold_daily_trends"),
+        ("INSERT INTO", "gold_daily_trends"),
+        ("DELETE FROM", "gold_trend_coverage"),
+        ("INSERT INTO", "gold_trend_coverage"),
+    ]
+    assert [params for _, params in conn.executed] == [
+        (DAY,),
+        {"day": DAY},
+        (DAY,),
+        {"day": DAY},
+    ]
+    assert conn.commits == 1
+    assert rows == {"gold_daily_trends": 3, "gold_trend_coverage": 3}
+
+
+def test_an_error_rolls_back_and_commits_nothing():
+    conn = FakeConnection(fail_on='INSERT INTO "s"."gold_trend_coverage"')
+
+    with pytest.raises(psycopg2.Error):
+        gold.build_gold(conn, "s", [DAY])
+
+    assert conn.rollbacks == 1
+    assert conn.commits == 0
+
+
+def test_a_day_without_silver_rows_builds_nothing(monkeypatch):
+    conn = FakeConnection(silver_days=[])
+    monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
+    monkeypatch.setattr(gold, "connect", lambda: conn)
+
+    with pytest.raises(SystemExit, match="2026-12-10. Nothing built"):
+        gold.main(["--day", "2026-12-10"])
+
+    assert all(text.startswith("SELECT DISTINCT") for text, _ in conn.executed)
+    assert conn.commits == 0
+
+
+def test_a_range_skips_the_days_without_silver_rows(monkeypatch, capsys):
+    conn = FakeConnection(silver_days=[date(2026, 12, 11)])
+    monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
+    monkeypatch.setattr(gold, "connect", lambda: conn)
+
+    gold.main(["--from", "2026-12-10", "--to", "2026-12-11"])
+
+    deleted = {params for text, params in conn.executed if text.startswith("DELETE")}
+    assert deleted == {(date(2026, 12, 11),)}
+    assert (
+        "Skipped, no news or trends rows in silver: 2026-12-10"
+        in capsys.readouterr().out
+    )
+
+
+def test_gold_tables_have_their_types_sortkey_and_loaded_at():
+    daily = render(create_table_sql("s", "gold_daily_trends"))
+    coverage = render(create_table_sql("s", "gold_trend_coverage"))
+
+    assert '"in_serpapi" BOOLEAN' in daily
+    assert '"search_volume" BIGINT' in daily
+    assert '"notes_about_term" INTEGER' in coverage
+    assert '"outlet" VARCHAR(256)' in coverage
+    for ddl in (daily, coverage):
+        assert '"loaded_at" TIMESTAMP DEFAULT GETDATE()' in ddl
+        assert ddl.endswith('SORTKEY ("date")')
+
+
+def test_the_sql_file_has_the_day_parameter_and_no_stray_percent():
+    statements = gold.load_statements()
+
+    for table, text in statements.items():
+        assert "%(day)s" in text
+        assert "%" not in text.replace("%(day)s", "")
+        # The columns of each INSERT are those of its table, in the same order.
+        columns = text.split("INSERT INTO {" + table + "}")[1].split(")")[0]
+        assert [c.strip(" (\n") for c in columns.split(",")] == list(TABLES[table])

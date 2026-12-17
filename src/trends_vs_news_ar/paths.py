@@ -2,7 +2,10 @@
 
 from pathlib import Path
 
-DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+PROJECT_DIR = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_DIR / "data"
+# SQL run in Redshift.
+SQL_DIR = PROJECT_DIR / "sql"
 # Files exactly as downloaded.
 RAW_DIR = DATA_DIR / "raw"
 # Files derived from raw, safe to delete and rebuild.

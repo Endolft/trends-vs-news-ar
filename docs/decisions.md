@@ -150,7 +150,54 @@ Figures come from tests run between 8 and 17 December 2026.
     Recovery is manual: `fetch_serpapi --hours 168` within 7 days; news and trends
     can be downloaded again at any time.
 
-## 7. What the data can and cannot say
+## 7. The gold tables are built inside Redshift with SQL
+
+- **Context:** the comparison needs, for each day, the trends with their SerpApi
+  detail, and how much each outlet wrote about each trend. Silver is already in
+  Redshift.
+- **Decision:**
+  - Two tables, built by `sql/build_gold.sql` one day at a time. Each run deletes its
+    days from both tables and builds them again, in one transaction, as in silver.
+  - `gold_daily_trends`: one row per Google trends term and day. SerpApi adds active,
+    volume, categories and times through a `LEFT JOIN` on the day and the normalized
+    text. A query can appear more than once in a day, so only one is kept per
+    normalized text before the join: highest volume first, then the latest start,
+    then the query. The join never adds rows, and the result is always the same.
+  - `in_serpapi` and the SerpApi columns are empty, not false, when SerpApi has no
+    complete data that day: no rows for the day, or the first day in silver, which is
+    always partial (see 5). The rule does not depend on a date written in the code.
+  - `gold_trend_coverage`: one row per term, outlet and day, including zeros. The
+    outlets of a day are those with at least one article that day, and each row has
+    the outlet's total articles that day.
+  - A title is about a term when it contains the whole term as separate words. Both
+    are normalized the same way: lowercase, accents removed (`áéíóúüñàâãçèêìòôõù`),
+    and every other character turned into a space. A term that is left empty matches
+    nothing.
+  - Same day only: the news of a day are compared with the trends of that day.
+- **Why:**
+  - The data is already in Redshift, and gold only needs joins and counts.
+  - The Google trends list is the base because it has the longest history.
+  - The two trend sources mostly share their terms: from 6 to 11 December, 129 of
+    143 Google trends terms appear in SerpApi when compared in lowercase only, and
+    130 with the full normalization.
+  - An outlet that wrote nothing about a trend is a result. Without a row with zero,
+    it could not be told apart from missing data. The total lets outlets of different
+    sizes be compared.
+  - Whole words keep "paro" from matching "parodia".
+- **Consequences:**
+  - Football matches are written with a hyphen in the trends ("arsenal - bournemouth"),
+    while titles usually say "vs" or name one team, so they rarely match.
+  - Generic one-word terms like "discapacidad", "chile" and "el niño" match titles
+    that are not about the trend. Terms written another way in the titles (plurals, nicknames) are missed.
+  - `trend_rank` comes from `mejor_puesto`, which can tie between terms of the same
+    day, and a day can have up to 36 terms (see 2).
+  - News about a trend published the next day is not counted.
+  - `mejor_puesto` and `regiones` keep their Spanish names in silver: they are the
+    names given in the download query, kept through raw and staging. Renaming them
+    means recreating the silver tables, since `CREATE TABLE IF NOT EXISTS` does not
+    change existing ones. Gold uses English names.
+
+## 8. What the data can and cannot say
 
 - Trends measure what people **search for**, not what they read.
 - News is what GDELT captured from the listed outlets, not everything published.

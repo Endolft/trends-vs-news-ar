@@ -56,4 +56,15 @@ with DAG(
         bash_command=f"{PYTHON} -m trends_vs_news_ar.load --day {DAY}",
     )
 
-    create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> stage_day >> load_day
+    build_gold = BashOperator(
+        task_id="build_gold",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.build_gold --day {DAY}",
+    )
+
+    (
+        create_tables
+        >> [fetch_serpapi, fetch_news, fetch_trends]
+        >> stage_day
+        >> load_day
+        >> build_gold
+    )

@@ -14,6 +14,7 @@ RUN uv sync --locked --no-dev --no-install-project
 
 COPY --chown=airflow:0 README.md ./
 COPY --chown=airflow:0 src ./src
+COPY --chown=airflow:0 sql ./sql
 RUN uv sync --locked --no-dev
 
 WORKDIR /opt/airflow
