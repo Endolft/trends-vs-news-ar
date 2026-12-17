@@ -48,8 +48,8 @@ Figures come from tests run between 8 and 12 December 2026.
   exporting from the BigQuery web console silently lost rows: a 33-day export had 35,947
   lines, against about 6,000 per day in a short export, and a whole day was missing.
 - **Decision:**
-  - Data moves through layers: as received (`raw`) → joined without duplicates
-    (`combined`) → clean (`staging`) → loaded into the warehouse.
+  - Data moves through layers: as received (`raw`) → clean, one file per source and
+    day (`staging`) → loaded into the warehouse.
   - News is downloaded with a script in 5-day chunks, with a cost limit per query. If a
     chunk already exists it is skipped, so an interrupted run resumes where it left off.
   - News days are Argentine days, and a day is only downloaded once it has ended (see 4).
@@ -62,6 +62,9 @@ Figures come from tests run between 8 and 12 December 2026.
   - The merged news history has 189,894 rows, within Google's monthly free usage.
   - If the pipeline stops for more than 7 days, the SerpApi data for those days is lost.
   - The raw files are not in Git, so a backup copy is kept elsewhere.
+  - To build one day, `transform --day` reads all of `data/raw`, so a day and the
+    history are built the same way. With the current data it takes a few seconds. A
+    possible improvement, not made: read only the raw files that cover that day.
 
 ## 4. The pipeline runs daily, after the Argentine day ends
 
@@ -73,6 +76,8 @@ Figures come from tests run between 8 and 12 December 2026.
   - SerpApi is requested with `hours=24` in the daily run, and with `hours=168` in
     manual or catch-up runs.
   - The news task waits, with retries, until BigQuery has the news up to 03:00 UTC.
+  - The staging of a day fails if a source has no rows for it. The DAG turns red that
+    same day, and nothing half-done is loaded into the warehouse.
 - **Why:** at 00:00 the last 24 hours are exactly the day that just ended, and a day is
   only processed once it is complete.
 - **Consequences:**
@@ -92,7 +97,7 @@ Figures come from tests run between 8 and 12 December 2026.
   - A download only fills the Argentine days that ended inside its window.
   - When two downloads cover the same day, the newest one is kept. Order comes from the
     download time in the JSON, not from the file name.
-  - Each day is saved to its own file in `data/combined/serpapi/`.
+  - Each day is saved to its own file in `data/staging/serpapi/`.
 - **Why:** a trend that goes past midnight was part of what people searched on both
   days. Counting it only on its start day would hide it from the second one.
 - **Consequences:**
@@ -102,6 +107,9 @@ Figures come from tests run between 8 and 12 December 2026.
     168-hour download of 12 December at 20:04 (Argentina) covers 5 December only from
     20:04 on. Nothing in the data marks that day as partial yet. In the daily run, the
     gap is only the first seconds of the day.
+  - The first day of a long download is partial; it is kept because it may be the only
+    data for that day. A test checks that it does not remove trends from a complete
+    download of the same day.
 
 ## 6. What the data can and cannot say
 

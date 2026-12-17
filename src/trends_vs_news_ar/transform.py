@@ -1,12 +1,22 @@
-"""Clean the combined data and save one Parquet file per source in data/staging.
+"""Build the staging of one or more days from data/raw, one Parquet file per source.
 
-Run after initial_load:  uv run python -m trends_vs_news_ar.transform
+Run:       uv run python -m trends_vs_news_ar.transform --day 2026-12-16
+Backfill:  uv run python -m trends_vs_news_ar.transform --from 2026-12-06 --to 2026-12-16
 """
+
+import argparse
+from datetime import date, timedelta
+from pathlib import Path
 
 import pandas as pd
 
-from trends_vs_news_ar.initial_load import load_serpapi
-from trends_vs_news_ar.paths import COMBINED_DIR, STAGING_DIR
+from trends_vs_news_ar.initial_load import (
+    combine,
+    load_csvs,
+    load_serpapi,
+    serpapi_by_day,
+)
+from trends_vs_news_ar.paths import STAGING_DIR
 from trends_vs_news_ar.schemas import (
     NEWS,
     NEWS_RAW,
@@ -18,33 +28,75 @@ from trends_vs_news_ar.schemas import (
 from trends_vs_news_ar.staging import clean_news, clean_serpapi, clean_trends
 from trends_vs_news_ar.storage import save_parquet
 
+# The column with the day of each source.
+DAY_COLUMN = {"news": "date", "trends": "refresh_date", "serpapi": "date"}
+# A fixed row order, so the same day always gives the same file.
+SORT_BY = {
+    "news": ["seen_at", "url"],
+    "trends": ["refresh_date", "term"],
+    "serpapi": ["date", "query", "start"],
+}
+SCHEMAS = {"news": NEWS, "trends": TRENDS, "serpapi": SERPAPI}
 
-def main() -> None:
-    # --- News ---
-    news = clean_news(pd.read_csv(COMBINED_DIR / "news.csv", dtype=NEWS_RAW))
-    check(news, NEWS, "news")
-    save_parquet(news, STAGING_DIR / "news.parquet")
 
-    # --- Trends (BigQuery) ---
-    trends = clean_trends(pd.read_csv(COMBINED_DIR / "trends.csv", dtype=TRENDS_RAW))
-    check(trends, TRENDS, "trends")
-    save_parquet(trends, STAGING_DIR / "trends.parquet")
+def day_path(source: str, day: date) -> Path:
+    return STAGING_DIR / source / f"date={day}.parquet"
 
-    # --- Trends (SerpApi), from the per-day files ---
-    days = sorted((COMBINED_DIR / "serpapi").glob("date=*.parquet"))
-    serpapi = clean_serpapi(pd.concat(map(pd.read_parquet, days), ignore_index=True))
-    check(serpapi, SERPAPI, "serpapi")
-    save_parquet(serpapi, STAGING_DIR / "serpapi.parquet")
 
-    # Trends that fall in no covered day, e.g. ones that ended before the first one.
-    raw = pd.concat(load_serpapi()).drop_duplicates(["query", "start_timestamp"])
-    kept = serpapi.drop_duplicates(["query", "start"])
+def rows_of_day(df: pd.DataFrame, source: str, day: date) -> pd.DataFrame:
+    rows = df[df[DAY_COLUMN[source]] == day]
+    return rows.sort_values(SORT_BY[source], ignore_index=True)
 
-    print(f"News: {len(news)} rows")
-    print(f"Trends: {len(trends)} rows")
-    print(f"SerpApi: {len(serpapi)} rows")
-    print(f"SerpApi: {len(raw) - len(kept)} trends from raw in no day")
-    print("Transform completed successfully.")
+
+def load_clean() -> dict[str, pd.DataFrame]:
+    """Every source cleaned from data/raw, with the same steps as the history."""
+    news = combine(
+        load_csvs("news_*.csv", NEWS_RAW), key=["url"], sort_by=["seen_at", "title"]
+    )
+    trends = combine(
+        load_csvs("trends_*.csv", TRENDS_RAW),
+        key=["refresh_date", "term"],
+        sort_by=["refresh_date", "term"],
+    )
+    return {
+        "news": clean_news(news),
+        "trends": clean_trends(trends),
+        "serpapi": clean_serpapi(serpapi_by_day(load_serpapi())),
+    }
+
+
+def parse_args(argv: list[str] | None = None) -> list[date]:
+    parser = argparse.ArgumentParser(description="Build the staging of some days.")
+    parser.add_argument("--day", type=date.fromisoformat)
+    parser.add_argument("--from", dest="first", type=date.fromisoformat)
+    parser.add_argument("--to", dest="last", type=date.fromisoformat)
+    args = parser.parse_args(argv)
+    if args.day and not args.first and not args.last:
+        return [args.day]
+    if not args.day and args.first and args.last and args.first <= args.last:
+        count = (args.last - args.first).days + 1
+        return [args.first + timedelta(days=i) for i in range(count)]
+    parser.error("use --day, or --from and --to, with --from not after --to")
+
+
+def main(argv: list[str] | None = None) -> None:
+    days = parse_args(argv)
+    tables = load_clean()
+
+    # Every day is checked before anything is written, so a missing day leaves
+    # no half-done files behind.
+    files = {}
+    for day in days:
+        for source, df in tables.items():
+            rows = rows_of_day(df, source, day)
+            if rows.empty:
+                raise SystemExit(f"{source}: no rows for {day}, nothing written")
+            check(rows, SCHEMAS[source], source)
+            files[day_path(source, day)] = rows
+
+    for path, rows in files.items():
+        save_parquet(rows, path)
+    print(f"Staging written for {len(days)} days: {days[0]} to {days[-1]}")
 
 
 if __name__ == "__main__":
