@@ -1,14 +1,19 @@
-FROM python:3.12-slim
+FROM apache/airflow:3.4.1-python3.12
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /bin/uv
 
-WORKDIR /app
+USER root
+RUN mkdir /opt/project && chown airflow:0 /opt/project
+USER airflow
 
-COPY pyproject.toml uv.lock ./
+WORKDIR /opt/project
+ENV UV_PYTHON=/usr/local/bin/python3 UV_PYTHON_DOWNLOADS=never
+
+COPY --chown=airflow:0 pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-install-project
 
-COPY README.md ./
-COPY src ./src
+COPY --chown=airflow:0 README.md ./
+COPY --chown=airflow:0 src ./src
 RUN uv sync --locked --no-dev
 
-ENV PATH="/app/.venv/bin:$PATH"
+WORKDIR /opt/airflow
