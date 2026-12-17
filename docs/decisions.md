@@ -1,7 +1,7 @@
 # Design decisions
 
 A short record of the main decisions in the project and why they were made.
-Figures come from tests run between 8 and 12 December 2026.
+Figures come from tests run between 8 and 17 December 2026.
 
 ## 1. News comes from GDELT, through BigQuery
 
@@ -31,16 +31,21 @@ Figures come from tests run between 8 and 12 December 2026.
 - **Context:** the project needs a daily list of what Argentines search for, with enough
   history to compare weeks and without choosing topics in advance.
 - **Decision:**
-  - **SerpApi** provides the current trends: about 140 per day, each with its start time,
-    search volume and category. It only looks back 7 days.
-  - **Google's public trends dataset** provides the history: only the top 25 searches of
-    each day, with no volume or category, and only for the last several weeks. Each day has
-    to be saved before it expires.
+  - **SerpApi** provides the current trends: about 140 start each day, each with its start
+    time, search volume and category. It only looks back 7 days.
+  - **Google's public trends dataset** provides the history: about 25 searches per day
+    (21 to 36 distinct terms in practice), with no volume or category, and only for the
+    last several weeks. Each day has to be saved before it expires.
 - **Why:** neither source alone covers both the history and the detail.
 - **Alternatives:** Google Trends by term. Its values are relative (0 to 100) and change
   with the requested range, which makes it impossible to load data day by day.
-- **Consequences:** the two sources cannot be compared row by row, so they are stored
-  separately and never mixed.
+- **Consequences:**
+  - The two sources cannot be compared row by row, so they are stored separately and
+    never mixed.
+  - A SerpApi day has more rows than trends that start on it (164 to 252 between 6 and
+    16 December), because trends still alive from earlier days also count (see 5).
+  - Open question: `mejor_puesto` can repeat between different terms of the same day
+    (2 of 41 days so far). It is not yet clear why.
 
 ## 3. Raw data is never modified, and every download can be safely repeated
 
@@ -59,7 +64,7 @@ Figures come from tests run between 8 and 12 December 2026.
 - **Why:** if the cleaning has a bug, it is repeated from the raw data. Running the same
   day twice never duplicates data or spends a search.
 - **Consequences:**
-  - The merged news history has 189,894 rows, within Google's monthly free usage.
+  - Downloading the news history stayed within Google's monthly free usage.
   - If the pipeline stops for more than 7 days, the SerpApi data for those days is lost.
   - The raw files are not in Git, so a backup copy is kept elsewhere.
   - To build one day, `transform --day` reads all of `data/raw`, so a day and the
@@ -76,6 +81,8 @@ Figures come from tests run between 8 and 12 December 2026.
   - SerpApi is requested with `hours=24` in the daily run, and with `hours=168` in
     manual or catch-up runs.
   - The news task waits, with retries, until BigQuery has the news up to 03:00 UTC.
+  - The Google trends task also downloads the day that just ended, and retries until
+    that day is in BigQuery. Both tasks retry 6 times, every 15 minutes.
   - The staging of a day fails if a source has no rows for it. The DAG turns red that
     same day, and nothing half-done is loaded into the warehouse.
 - **Why:** at 00:00 the last 24 hours are exactly the day that just ended, and a day is
@@ -85,6 +92,9 @@ Figures come from tests run between 8 and 12 December 2026.
     run with `hours=168` recovers.
   - The news of a day are ready a few minutes after midnight, not at 00:00: GDELT loads
     its data every 15 minutes, and in the tests it arrived about a minute later.
+  - The Google trends of a day appear in BigQuery shortly after midnight: in two checks,
+    at 00:43 on 14 December and at 00:27 on 17 December. Two checks do not make a rule,
+    which is what the retries are for.
 
 ## 5. A SerpApi trend counts on every day it was alive
 
@@ -105,13 +115,42 @@ Figures come from tests run between 8 and 12 December 2026.
     of the day. In a 168-hour download, an old day can show a volume reached days later.
   - The first day of a window is partial when the window does not start at 00:00. The
     168-hour download of 12 December at 20:04 (Argentina) covers 5 December only from
-    20:04 on. Nothing in the data marks that day as partial yet. In the daily run, the
-    gap is only the first seconds of the day.
-  - The first day of a long download is partial; it is kept because it may be the only
-    data for that day. A test checks that it does not remove trends from a complete
-    download of the same day.
+    20:04 on. Nothing in the data marks that day as partial yet. It is kept because it
+    may be the only data for that day, and a test checks that it does not remove trends
+    from a complete download of the same day. In the daily run, the gap is only the
+    first seconds of the day.
 
-## 6. What the data can and cannot say
+## 6. The silver tables in Redshift
+
+- **Context:** the staging has to reach the warehouse, a Redshift that only accepts
+  SQL connections: there is no S3 bucket or IAM role to load files from.
+- **Decision:**
+  - Three tables: `silver_news`, `silver_google_trends` and `silver_serpapi_trends`.
+    Timestamps are UTC; the day columns (`date`, `refresh_date`, `start_date`) are the
+    Argentine day. The local-time columns of the staging are not stored.
+  - `categories` is stored as JSON text. `end_utc` and `duration_minutes` stay empty
+    while a trend is active. Every table has `loaded_at`, filled by Redshift.
+  - `VARCHAR` lengths count bytes, not characters. They come from the longest values
+    in the staging from 6 November to 16 December, with margin: title 1,643 bytes →
+    4,096; url 255 → 1,024; query 103, term 67 and outlet 26 → 256; categories 66 →
+    1,024. A longer value makes the load fail instead of being cut.
+  - Each table is sorted by its day column (`SORTKEY`), since loads and queries go by
+    day.
+  - Rows go in with `INSERT`, in batches of 1,000. `COPY` would be faster, but it reads
+    from S3.
+  - Each run deletes its days and inserts them again, in a single transaction.
+  - The DAG creates the tables before downloading anything.
+- **Why:** Redshift does not enforce primary keys, so deleting the day first is what
+  keeps a day from being loaded twice. With one transaction, a failed load leaves the
+  tables as they were.
+- **Consequences:**
+  - `CREATE TABLE IF NOT EXISTS` does not change an existing table: a new column or
+    type has to be changed by hand.
+  - If Redshift is down, `create_tables` fails and nothing is downloaded that day.
+    Recovery is manual: `fetch_serpapi --hours 168` within 7 days; news and trends
+    can be downloaded again at any time.
+
+## 7. What the data can and cannot say
 
 - Trends measure what people **search for**, not what they read.
 - News is what GDELT captured from the listed outlets, not everything published.

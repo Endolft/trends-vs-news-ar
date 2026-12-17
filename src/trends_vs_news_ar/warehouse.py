@@ -1,0 +1,141 @@
+"""Redshift: connection, the silver tables and batched inserts.
+
+Create the tables:  uv run --env-file .env python -m trends_vs_news_ar.warehouse
+
+Host, user, password and schema never appear in the output, not even in errors.
+"""
+
+import os
+from collections.abc import Iterator
+
+import psycopg2
+from psycopg2 import sql
+from psycopg2.extras import execute_values
+
+BATCH_SIZE = 1000
+
+# Columns of each table, in insert order. Timestamps are UTC; the day columns are the
+# Argentine day. VARCHAR lengths are in bytes: see docs/decisions.md.
+TABLES = {
+    "silver_news": {
+        "date": "DATE",
+        "seen_at_utc": "TIMESTAMP",
+        "outlet": "VARCHAR(256)",
+        "title": "VARCHAR(4096)",
+        "url": "VARCHAR(1024)",
+    },
+    "silver_google_trends": {
+        "refresh_date": "DATE",
+        "term": "VARCHAR(256)",
+        "mejor_puesto": "INTEGER",
+        "regiones": "INTEGER",
+    },
+    "silver_serpapi_trends": {
+        "date": "DATE",
+        "query": "VARCHAR(256)",
+        "active": "BOOLEAN",
+        "search_volume": "BIGINT",
+        "increase_percentage": "BIGINT",
+        "categories": "VARCHAR(1024)",  # JSON list of names
+        "start_utc": "TIMESTAMP",
+        "end_utc": "TIMESTAMP",  # empty while the trend is active
+        "duration_minutes": "INTEGER",  # empty while the trend is active
+        "start_date": "DATE",
+    },
+}
+DAY_COLUMN = {
+    "silver_news": "date",
+    "silver_google_trends": "refresh_date",
+    "silver_serpapi_trends": "date",
+}
+
+
+def table_name(schema: str, table: str) -> sql.Identifier:
+    """The quoted "schema"."table": the schema starts with a digit, so it needs quotes."""
+    return sql.Identifier(schema, table)
+
+
+def create_table_sql(schema: str, table: str) -> sql.Composed:
+    """CREATE TABLE IF NOT EXISTS for one silver table, sorted by its day column."""
+    columns = [
+        sql.SQL("{} {}").format(sql.Identifier(name), sql.SQL(kind))
+        for name, kind in TABLES[table].items()
+    ]
+    # loaded_at says when each row was loaded; the inserts leave it to the default.
+    columns.append(
+        sql.SQL("{} TIMESTAMP DEFAULT GETDATE()").format(sql.Identifier("loaded_at"))
+    )
+    return sql.SQL("CREATE TABLE IF NOT EXISTS {} ({}) SORTKEY ({})").format(
+        table_name(schema, table),
+        sql.SQL(", ").join(columns),
+        sql.Identifier(DAY_COLUMN[table]),
+    )
+
+
+def insert_sql(schema: str, table: str) -> sql.Composed:
+    """INSERT with the columns listed; loaded_at is left out so it takes its default."""
+    return sql.SQL("INSERT INTO {} ({}) VALUES %s").format(
+        table_name(schema, table),
+        sql.SQL(", ").join(map(sql.Identifier, TABLES[table])),
+    )
+
+
+def delete_day_sql(schema: str, table: str) -> sql.Composed:
+    """DELETE of one day of a table; the day goes in as a parameter."""
+    return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
+        table_name(schema, table), sql.Identifier(DAY_COLUMN[table])
+    )
+
+
+def batches(rows: list[tuple], size: int = BATCH_SIZE) -> Iterator[list[tuple]]:
+    """Split the rows into groups of `size`, keeping their order."""
+    for i in range(0, len(rows), size):
+        yield rows[i : i + size]
+
+
+def connect():
+    """Open a connection with the REDSHIFT_* variables, giving up after 10 seconds."""
+    return psycopg2.connect(
+        host=os.environ["REDSHIFT_HOST"],
+        port=os.environ["REDSHIFT_PORT"],
+        dbname=os.environ["REDSHIFT_DB"],
+        user=os.environ["REDSHIFT_USER"],
+        password=os.environ["REDSHIFT_PASSWORD"],
+        connect_timeout=10,
+    )
+
+
+def insert(cur, schema: str, table: str, rows: list[tuple]) -> None:
+    """Insert the rows in batches, one INSERT statement per batch."""
+    query = insert_sql(schema, table)
+    for batch in batches(rows):
+        execute_values(cur, query, batch, page_size=len(batch))
+
+
+def safe_error(error: psycopg2.Error) -> str:
+    """Error text without the message: psycopg2 messages can name the host or schema."""
+    return f"{type(error).__name__} (code {error.pgcode or 'none'})"
+
+
+def create_tables() -> None:
+    """Create the three silver tables if they do not exist. Run by the DAG every day."""
+    schema = os.environ["REDSHIFT_SCHEMA"]
+    try:
+        conn = connect()
+    except psycopg2.Error as error:
+        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
+    try:
+        with conn.cursor() as cur:
+            for table in TABLES:
+                cur.execute(create_table_sql(schema, table))
+        conn.commit()
+    except psycopg2.Error as error:
+        conn.rollback()
+        raise SystemExit(f"Creating tables failed: {safe_error(error)}") from None
+    finally:
+        conn.close()
+    print(f"Tables ready: {', '.join(TABLES)}")
+
+
+if __name__ == "__main__":
+    create_tables()
