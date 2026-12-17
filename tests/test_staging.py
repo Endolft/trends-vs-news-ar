@@ -2,6 +2,7 @@ from datetime import date
 
 import pandas as pd
 
+from trends_vs_news_ar.initial_load import serpapi_by_day
 from trends_vs_news_ar.schemas import NEWS, SERPAPI, TRENDS, check
 from trends_vs_news_ar.staging import (
     TIMEZONE,
@@ -156,6 +157,31 @@ def test_clean_serpapi_leaves_the_end_empty_for_an_active_trend():
 
     assert trends["end"].isna().all()
     assert trends["duration_minutes"].isna().all()
+
+
+# A late 168-hour run starts on 9 Dec at 20:04, so it only has the end of that day.
+# It wins for the trends both runs have, but must not remove the others.
+def test_a_partial_download_keeps_the_trends_of_a_complete_one():
+    daily = pd.concat(
+        [
+            make_serpapi(start="2026-12-09 08:00", end="2026-12-09 10:00"),
+            make_serpapi(start="2026-12-09 21:00", end="2026-12-10 02:00"),
+        ],
+        ignore_index=True,
+    )
+    late = make_serpapi(
+        start="2026-12-09 21:00",
+        end="2026-12-10 02:00",
+        downloaded_at="2026-12-16 20:04",
+        hours=168,
+        volume=50000,
+    )
+
+    complete = serpapi_by_day([daily])
+    both = serpapi_by_day([late, daily])
+    day = date(2026, 12, 9)
+
+    assert len(both[both["date"] == day]) == len(complete[complete["date"] == day])
 
 
 # check() would stop the pipeline if a function and its schema drift apart.

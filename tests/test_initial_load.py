@@ -52,26 +52,6 @@ def write_download(
     (folder / name).write_text(json.dumps(response))
 
 
-# Same files as the real 12 Dec downloads: the names do not follow download order.
-def test_combine_keeps_the_newest_download_of_the_same_day(monkeypatch, tmp_path):
-    monkeypatch.setattr(initial_load, "RAW_DIR", tmp_path)
-    (tmp_path / "serpapi").mkdir()
-    write_download(
-        tmp_path / "serpapi", "2026-12-12.json", "2026-12-12 23:04:50 UTC", 500
-    )
-    write_download(
-        tmp_path / "serpapi", "2026-12-12_48h.json", "2026-12-12 17:58:35 UTC", 100
-    )
-
-    result = combine(
-        initial_load.load_serpapi(),
-        key=["snapshot_date", "query", "start_timestamp"],
-        sort_by=["snapshot_date", "start_timestamp"],
-    )
-
-    assert result["search_volume"].tolist() == [500]
-
-
 # Both downloads cover 12 Dec: the daily run and a later catch-up run.
 def test_the_newest_download_wins_for_the_same_day(monkeypatch, tmp_path):
     monkeypatch.setattr(initial_load, "RAW_DIR", tmp_path)
