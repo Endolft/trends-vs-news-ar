@@ -18,6 +18,11 @@ with DAG(
     max_active_runs=1,
     default_args={"retries": 3, "retry_delay": timedelta(minutes=5)},
 ) as dag:
+    # Cheap and idempotent (CREATE TABLE IF NOT EXISTS), so it runs every day.
+    create_tables = BashOperator(
+        task_id="create_tables",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.warehouse",
+    )
     fetch_serpapi = BashOperator(
         task_id="fetch_serpapi",
         bash_command=f"{PYTHON} -m trends_vs_news_ar.fetch_serpapi --hours 24",
@@ -43,4 +48,9 @@ with DAG(
         bash_command=f"{PYTHON} -m trends_vs_news_ar.transform --day {DAY}",
     )
 
-    [fetch_serpapi, fetch_news, fetch_trends] >> stage_day
+    load_day = BashOperator(
+        task_id="load_day",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.load --day {DAY}",
+    )
+
+    create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> stage_day >> load_day
