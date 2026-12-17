@@ -14,11 +14,11 @@ How closely do Argentine news outlets follow what people are searching for?
 
 ## How to run it
 
-You need [uv](https://docs.astral.sh/uv/), a SerpApi key and a Google Cloud service
-account with BigQuery access.
+You need [uv](https://docs.astral.sh/uv/), a SerpApi key, a Google Cloud service
+account with BigQuery access and a Redshift user that can create tables in its schema.
 
 1. Install the dependencies: `uv sync`
-2. Copy `.env.example` to `.env` and fill in the three values.
+2. Copy `.env.example` to `.env` and fill in the values (SerpApi, BigQuery and Redshift).
 3. Download the data into `data/raw/`. Days are Argentine days, and every script
    only downloads days that are already over:
 
@@ -54,6 +54,18 @@ account with BigQuery access.
    It stops without writing anything if a source has no rows for one of the days, or
    if a table does not have the columns and types in `schemas.py`.
 
+5. Load the staging into the silver tables in Redshift. The tables are created if they
+   do not exist; each day is deleted and inserted again, so it can be loaded twice:
+
+   ```bash
+   uv run --env-file .env python -m trends_vs_news_ar.warehouse   # create the tables
+   uv run --env-file .env python -m trends_vs_news_ar.load --day 2026-12-16
+   uv run --env-file .env python -m trends_vs_news_ar.load --from 2026-11-06 --to 2026-12-16
+   ```
+
+   With `--day` it fails if a staging file is missing; with `--from`/`--to` it loads
+   the days it finds.
+
 To run the tests and the linter, as CI does:
 
 ```bash
@@ -68,3 +80,69 @@ Files already downloaded are not downloaded again. Design decisions are in
 ## Status
 
 In progress.
+
+## How the data flows
+
+| Layer   | Where                                                                    | What it holds                            |
+| ------- | ------------------------------------------------------------------------ | ---------------------------------------- |
+| raw     | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded |
+| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day  |
+| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day           |
+
+## Run it with Docker (Airflow)
+
+1. Create `.env` as in the steps above. `GOOGLE_APPLICATION_CREDENTIALS` must be the path
+   of the service-account JSON on your machine; it is mounted read-only into the container.
+2. Start everything: `docker compose up --build -d`
+3. Open Airflow at http://localhost:8080 (CONFIRM port and how to log in) and unpause the
+   `daily_ingest` DAG.
+4. Stop it with `docker compose down`. Do not add `-v`: it deletes the volume with
+   Airflow's metadata.
+
+Rebuild with `--build` after changing anything in `src/`: the code is copied into the
+image, while `dags/` is mounted and picked up right away.
+
+### The `daily_ingest` DAG
+
+It runs every day at 00:00 (Argentina time) and processes the day that just ended.
+Airflow has to be up at that time.
+
+```
+create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> stage_day >> load_day
+```
+
+| Task                         | What it does                                                  |
+| ---------------------------- | ------------------------------------------------------------- |
+| `create_tables`              | Creates the silver tables if they do not exist                |
+| `fetch_serpapi`              | Downloads the last 24 hours of trending searches              |
+| `fetch_news`, `fetch_trends` | Download that day from BigQuery (6 retries, 15 minutes apart) |
+| `stage_day`                  | Cleans the day and writes its staging files                   |
+| `load_day`                   | Deletes that day in Redshift and inserts it again             |
+
+`catchup=False` and `max_active_runs=1`: only the latest missed run is created, one
+run at a time. Every task can run twice for the same day without duplicating data.
+`create_tables` comes first, so if Redshift is down nothing is downloaded that day.
+
+### Backfill and failed runs
+
+- To process past days, use **Backfill** in the Airflow UI (earliest day: 2026-12-06,
+  the DAG's `start_date`). Choose _All runs_ to run days that already have a run again.
+  `fetch_serpapi` ignores the day and always downloads the last 24 hours.
+- If a run fails, fix the cause and clear the failed task in the UI. SerpApi only goes
+  back 7 days (`--hours 168`); news and trends can be downloaded again at any time.
+
+## What each file does
+
+| File                                                   | What it does                                                              |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `fetch_serpapi.py`                                     | Downloads trending searches from SerpApi                                  |
+| `fetch_news.py`                                        | Downloads news from GDELT in BigQuery                                     |
+| `fetch_trends_bq.py`                                   | Downloads the Google Trends top terms from BigQuery                       |
+| `transform.py`                                         | Cleans the raw data and writes the staging files                          |
+| `load.py`                                              | Loads staging days into Redshift (delete the day, insert it again)        |
+| `warehouse.py`                                         | Redshift connection, table definitions and batched inserts                |
+| `schemas.py`                                           | Columns and types of every staging table                                  |
+| `paths.py`                                             | Folders used by the project                                               |
+| `bq.py`, `storage.py`, `staging.py`, `initial_load.py` | CONFIRM: one line each                                                    |
+| `dags/daily_ingest.py`                                 | The Airflow DAG                                                           |
+| `Dockerfile`, `docker-compose.yml`                     | Airflow and its database, with the project in its own virtual environment |

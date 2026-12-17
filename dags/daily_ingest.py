@@ -8,7 +8,10 @@ from airflow.timetables.interval import CronDataIntervalTimetable
 PYTHON = "/opt/project/.venv/bin/python"
 DAY = "{{ data_interval_start | ds }}"
 TZ = pendulum.timezone("America/Argentina/Buenos_Aires")
-START_DATE = datetime(2026, 12, 16, tzinfo=TZ)
+
+# First full SerpApi day: stage_day needs rows from all three sources.
+# catchup=False keeps the daily behavior unchanged.
+START_DATE = datetime(2026, 12, 6, tzinfo=TZ)
 
 with DAG(
     dag_id="daily_ingest",
