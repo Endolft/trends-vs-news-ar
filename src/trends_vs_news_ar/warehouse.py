@@ -1,4 +1,4 @@
-"""Redshift: connection, the silver tables and batched inserts.
+"""Redshift: connection, the silver and gold tables and batched inserts.
 
 Create the tables:  uv run --env-file .env python -m trends_vs_news_ar.warehouse
 
@@ -42,11 +42,34 @@ TABLES = {
         "duration_minutes": "INTEGER",  # empty while the trend is active
         "start_date": "DATE",
     },
+    # Built in Redshift from silver by sql/build_gold.sql.
+    "gold_daily_trends": {
+        "date": "DATE",
+        "term": "VARCHAR(256)",
+        "trend_rank": "INTEGER",
+        "in_serpapi": "BOOLEAN",  # empty when SerpApi has no complete data that day
+        "active": "BOOLEAN",
+        "search_volume": "BIGINT",
+        "increase_percentage": "BIGINT",
+        "categories": "VARCHAR(1024)",
+        "start_utc": "TIMESTAMP",
+        "end_utc": "TIMESTAMP",
+    },
+    "gold_trend_coverage": {
+        "date": "DATE",
+        "term": "VARCHAR(256)",
+        "outlet": "VARCHAR(256)",
+        "trend_rank": "INTEGER",
+        "notes_about_term": "INTEGER",
+        "total_outlet_notes_day": "INTEGER",
+    },
 }
 DAY_COLUMN = {
     "silver_news": "date",
     "silver_google_trends": "refresh_date",
     "silver_serpapi_trends": "date",
+    "gold_daily_trends": "date",
+    "gold_trend_coverage": "date",
 }
 
 
@@ -56,7 +79,7 @@ def table_name(schema: str, table: str) -> sql.Identifier:
 
 
 def create_table_sql(schema: str, table: str) -> sql.Composed:
-    """CREATE TABLE IF NOT EXISTS for one silver table, sorted by its day column."""
+    """CREATE TABLE IF NOT EXISTS for one table, sorted by its day column."""
     columns = [
         sql.SQL("{} {}").format(sql.Identifier(name), sql.SQL(kind))
         for name, kind in TABLES[table].items()
@@ -118,7 +141,7 @@ def safe_error(error: psycopg2.Error) -> str:
 
 
 def create_tables() -> None:
-    """Create the three silver tables if they do not exist. Run by the DAG every day."""
+    """Create the silver and gold tables if missing. The DAG runs it every day."""
     schema = os.environ["REDSHIFT_SCHEMA"]
     try:
         conn = connect()
