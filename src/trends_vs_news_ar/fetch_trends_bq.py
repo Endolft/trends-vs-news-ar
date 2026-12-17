@@ -12,8 +12,8 @@ from trends_vs_news_ar.paths import RAW_DIR
 from trends_vs_news_ar.storage import save_csv
 
 MAX_GB = 20
-# Google may publish a day late, so by default the range ends a few days ago.
-LAG_DAYS = 3
+# The previous day was already in BigQuery at 00:43 (14 Dec), so the default is yesterday.
+LAG_DAYS = 1
 
 # The table repeats each term once per region and week, so it is grouped by day.
 QUERY = """

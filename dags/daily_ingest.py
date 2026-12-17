@@ -1,0 +1,38 @@
+from datetime import datetime, timedelta
+
+import pendulum
+from airflow.providers.standard.operators.bash import BashOperator
+from airflow.sdk import DAG
+from airflow.timetables.interval import CronDataIntervalTimetable
+
+PYTHON = "/opt/project/.venv/bin/python"
+DAY = "{{ data_interval_start | ds }}"
+TZ = pendulum.timezone("America/Argentina/Buenos_Aires")
+START_DATE = datetime(2026, 12, 16, tzinfo=TZ)
+
+with DAG(
+    dag_id="daily_ingest",
+    schedule=CronDataIntervalTimetable("0 0 * * *", timezone=TZ),
+    start_date=START_DATE,
+    catchup=False,
+    default_args={"retries": 3, "retry_delay": timedelta(minutes=5)},
+) as dag:
+    fetch_serpapi = BashOperator(
+        task_id="fetch_serpapi",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.fetch_serpapi --hours 24",
+    )
+    fetch_news = BashOperator(
+        task_id="fetch_news",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.fetch_news --start {DAY} --end {DAY}",
+        retries=6,
+        retry_delay=timedelta(minutes=15),
+    )
+
+    fetch_trends = BashOperator(
+        task_id="fetch_trends",
+        bash_command=(
+            f"{PYTHON} -m trends_vs_news_ar.fetch_trends_bq --start {DAY} --end {DAY}"
+        ),
+        retries=6,
+        retry_delay=timedelta(minutes=15),
+    )

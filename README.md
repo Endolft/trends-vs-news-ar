@@ -32,10 +32,13 @@ account with BigQuery access.
    # News (BigQuery). By default it goes up to yesterday.
    uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start 2026-12-01
 
-   # Trends history (BigQuery). Google publishes it late, so by default it goes
-   # up to 3 days ago.
+   # Trends history (BigQuery). By default it goes up to yesterday.
    uv run --env-file .env python -m trends_vs_news_ar.fetch_trends_bq --start 2026-12-01
    ```
+
+   In Airflow, `fetch_news` and `fetch_trends` retry 6 times, every 15 minutes, so
+   they wait until about 01:30. On 14 Dec the previous day was already in BigQuery
+   at 00:43.
 
 4. Combine the files of each source into `data/combined/`, without duplicates.
    SerpApi trends are split into one file per day they were alive on
