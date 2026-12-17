@@ -15,6 +15,7 @@ with DAG(
     schedule=CronDataIntervalTimetable("0 0 * * *", timezone=TZ),
     start_date=START_DATE,
     catchup=False,
+    max_active_runs=1,
     default_args={"retries": 3, "retry_delay": timedelta(minutes=5)},
 ) as dag:
     fetch_serpapi = BashOperator(

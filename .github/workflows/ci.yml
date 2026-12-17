@@ -28,3 +28,20 @@ jobs:
 
       - name: Test
         run: uv run pytest
+
+  secrets:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lets the action list the commits of the PR it scans.
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # scan the whole history, not just the last commit
+
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Commenting on the PR would need write access; the failed job is enough.
+          GITLEAKS_ENABLE_COMMENTS: false
