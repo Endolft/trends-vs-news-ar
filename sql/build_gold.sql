@@ -129,3 +129,50 @@ CROSS JOIN outlets AS o
 LEFT JOIN matches AS m
     ON m.term = d.term
     AND m.outlet = o.outlet;
+
+
+-- One row per outlet with news that day. notes_with_trend counts the articles
+-- (by url) whose title contains at least one term of the day, with the same
+-- normalization and whole-word rule as above. An article that matches two terms
+-- counts once, and an outlet with no matches gets 0.
+INSERT INTO {gold_outlet_daily}
+    (date, outlet, total_notes, notes_with_trend)
+WITH terms AS (
+    SELECT
+        TRIM(REGEXP_REPLACE(
+            TRANSLATE(LOWER(term), 'áéíóúüñàâãçèêìòôõù', 'aeiouunaaaceeiooou'),
+            '[^a-z0-9]+', ' '
+        )) AS norm_term
+    FROM {silver_google_trends}
+    WHERE refresh_date = %(day)s
+),
+news AS (
+    SELECT
+        date,
+        outlet,
+        url,
+        ' ' || TRIM(REGEXP_REPLACE(
+            TRANSLATE(LOWER(title), 'áéíóúüñàâãçèêìòôõù', 'aeiouunaaaceeiooou'),
+            '[^a-z0-9]+', ' '
+        )) || ' ' AS padded_title
+    FROM {silver_news}
+    WHERE date = %(day)s
+),
+-- DISTINCT keeps an article that matches several terms to a single row.
+matched AS (
+    SELECT DISTINCT n.outlet, n.url
+    FROM news AS n
+    JOIN terms AS t
+        ON t.norm_term <> ''
+        AND STRPOS(n.padded_title, ' ' || t.norm_term || ' ') > 0
+)
+SELECT
+    n.date,
+    n.outlet,
+    COUNT(*) AS total_notes,
+    COUNT(DISTINCT m.url) AS notes_with_trend
+FROM news AS n
+LEFT JOIN matched AS m
+    ON m.outlet = n.outlet
+    AND m.url = n.url
+GROUP BY n.date, n.outlet;

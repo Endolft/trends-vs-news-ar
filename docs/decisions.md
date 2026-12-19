@@ -157,23 +157,28 @@ Figures come from tests run between 8 and 17 December 2026.
     Recovery is manual: `fetch_serpapi --hours 168` within 7 days, then `load_raw`
     before `transform`; news and trends can be downloaded again at any time.
 
-## 7. The gold table is built inside Redshift with SQL
+## 7. The gold tables are built inside Redshift with SQL
 
 - **Context:** the comparison needs, for each day, the trends with their SerpApi
   detail, and how much each outlet wrote about each trend. Silver is already in
   Redshift.
 - **Decision:**
-  - One wide table, `gold_trend_coverage`, built by `sql/build_gold.sql` one day at a
-    time. Each run deletes its days and builds them again, in one transaction, as in
-    silver.
-  - Grain: one row per term, outlet and day, including zeros. The terms are the
-    Google trends terms of the day; the outlets are those with at least one article
-    that day in `silver_news`.
-  - Each row has the term's columns (`trend_rank`, and from SerpApi `active`,
+  - Two tables, built by `sql/build_gold.sql` one day at a time. Each run deletes its
+    days from both and builds them again, in one transaction, as in silver.
+  - `gold_trend_coverage` is wide. Grain: one row per term, outlet and day, including
+    zeros. The terms are the Google trends terms of the day; the outlets are those
+    with at least one article that day in `silver_news`.
+  - Each coverage row has the term's columns (`trend_rank`, and from SerpApi `active`,
     `search_volume`, `increase_percentage`, `categories`, `start_utc`, `end_utc` and
     `duration_minutes`), the articles of the outlet about the term
     (`notes_about_term`) and the outlet's total articles that day
     (`total_outlet_notes_day`).
+  - `gold_outlet_daily`. Grain: one row per outlet and day, for the outlets with news
+    that day. `total_notes` is the outlet's articles that day, the same number as
+    `total_outlet_notes_day` in the coverage table. `notes_with_trend` is the number
+    of distinct articles (by url) whose title contains at least one term of the day;
+    an article that matches two terms counts once, and an outlet with no matches
+    gets 0.
   - SerpApi comes in through a `LEFT JOIN` on the day and the normalized text. A
     query can appear more than once in a day, so only one is kept per normalized text
     before the join: highest volume first, then the latest start, then the query
@@ -195,6 +200,9 @@ Figures come from tests run between 8 and 17 December 2026.
   - The table is wide so the main questions need no joins: how many outlets covered
     a term (rows with `notes_about_term` above zero), and how coverage relates to
     the rank, volume, duration or category of the term.
+  - `gold_outlet_daily` answers which share of an outlet's articles follows the
+    trends of the day (`notes_with_trend` / `total_notes`). It cannot come from the
+    coverage table, because there an article about two terms counts twice.
   - The Google trends list is the base because it has the longest history.
   - The two trend sources mostly share their terms: from 6 to 11 December, 129 of
     143 Google trends terms appear in SerpApi when compared in lowercase only, and
@@ -213,7 +221,8 @@ Figures come from tests run between 8 and 17 December 2026.
     that day. A zero can also mean that GDELT missed the outlet's articles about the
     term.
   - An article about two terms counts for both in `notes_about_term`, so the sum
-    over the terms of a day can be larger than the outlet's total.
+    over the terms of a day can be larger than the outlet's total. Use
+    `notes_with_trend` to count articles once.
   - The SerpApi columns only have data from 6 December 2026. Before that day they
     are empty.
   - Football matches are written with a hyphen in the trends ("arsenal - bournemouth"),
@@ -283,7 +292,7 @@ Figures come from tests run between 8 and 17 December 2026.
   | files → raw tables | `load_raw`         | Empty fields become NULL; SerpApi JSON becomes `SUPER`. Adds `source_file` and `loaded_at`.                   |
   | raw → staging      | `transform`        | Duplicates removed, titles decoded, Argentine days, one row per day a SerpApi trend was alive, types checked. |
   | staging → silver   | `load`             | Timestamps in UTC, `categories` as JSON text, local-time columns left out.                                    |
-  | silver → gold      | `build_gold` (SQL) | One row per term, outlet and day, with the term's SerpApi detail and its articles.                            |
+  | silver → gold      | `build_gold` (SQL) | One row per term, outlet and day with the term's SerpApi detail, and one per outlet and day.                  |
 
 ## 9. How Airflow runs the pipeline
 
@@ -313,7 +322,7 @@ Figures come from tests run between 8 and 17 December 2026.
 | Raw tables    | Redshift `raw_*`         | `load_raw`                                       | The files, unmodified, in the warehouse. The pipeline reads them (see 8).                                                              |
 | Staging       | `data/staging/`, Parquet | `transform`                                      | Clean data, one file per source and day, typed and checked against `schemas.py`.                                                       |
 | Silver        | Redshift `silver_*`      | `load`                                           | The staging in the warehouse, day by day (see 6).                                                                                      |
-| Gold          | Redshift `gold_*`        | `build_gold` (SQL)                               | The table the comparison is made from (see 7).                                                                                         |
+| Gold          | Redshift `gold_*`        | `build_gold` (SQL)                               | The tables the comparison is made from (see 7).                                                                                        |
 
 - Up to silver, Python transforms the data outside the warehouse and then loads it:
   ETL.

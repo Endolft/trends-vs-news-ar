@@ -79,12 +79,20 @@ TABLES = {
         "notes_about_term": "INTEGER",
         "total_outlet_notes_day": "INTEGER",
     },
+    # One row per outlet with news that day.
+    "gold_outlet_daily": {
+        "date": "DATE",
+        "outlet": "VARCHAR(256)",
+        "total_notes": "INTEGER",  # equals total_outlet_notes_day in the coverage table
+        "notes_with_trend": "INTEGER",  # articles matching at least one term, once each
+    },
 }
 DAY_COLUMN = {
     "silver_news": "date",
     "silver_google_trends": "refresh_date",
     "silver_serpapi_trends": "date",
     "gold_trend_coverage": "date",
+    "gold_outlet_daily": "date",
 }
 # Raw tables have no day column: they are sorted and replaced by file.
 SORT_COLUMN = {

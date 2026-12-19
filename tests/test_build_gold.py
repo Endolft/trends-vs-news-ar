@@ -152,3 +152,15 @@ def test_build_gold_takes_a_day_or_a_range():
         [DAY, date(2026, 12, 11)],
         False,
     )
+
+
+def test_the_outlet_table_has_its_types_and_is_built_with_the_rest():
+    ddl = render(create_table_sql("s", "gold_outlet_daily"))
+
+    assert ddl == (
+        'CREATE TABLE IF NOT EXISTS "s"."gold_outlet_daily" ("date" DATE, '
+        '"outlet" VARCHAR(256), "total_notes" INTEGER, "notes_with_trend" INTEGER, '
+        '"loaded_at" TIMESTAMP DEFAULT GETDATE()) SORTKEY ("date")'
+    )
+    assert "gold_outlet_daily" in gold.GOLD
+    assert "gold_outlet_daily" in gold.load_statements()
