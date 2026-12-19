@@ -21,7 +21,6 @@ from trends_vs_news_ar.paths import RAW_DIR
 from trends_vs_news_ar.warehouse import (
     TABLES,
     connect,
-    delete_file_sql,
     insert,
     safe_error,
     table_name,
@@ -107,8 +106,6 @@ def load_raw(
                 pending = [p for p in paths if p.name not in done]
                 rows = 0
                 for path in pending:
-                    # A pending file has no rows yet; this makes sure of it.
-                    cur.execute(delete_file_sql(schema, table), (path.name,))
                     if table == "raw_serpapi":
                         text = path.read_text(encoding="utf-8")
                         cur.execute(serpapi_sql(schema), (path.name, text))

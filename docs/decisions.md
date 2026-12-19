@@ -53,8 +53,9 @@ Figures come from tests run between 8 and 17 December 2026.
   exporting from the BigQuery web console silently lost rows: a 33-day export had 35,947
   lines, against about 6,000 per day in a short export, and a whole day was missing.
 - **Decision:**
-  - Data moves through layers: as received (`raw`) → clean, one file per source and
-    day (`staging`) → loaded into the warehouse.
+  - Data moves through layers: downloads land in `data/raw` → copied unmodified to
+    the raw tables in Redshift, which the pipeline reads → clean, one file per source
+    and day (`staging`) → silver and gold in the warehouse (see 8).
   - News is downloaded with a script in 5-day chunks, with a cost limit per query. If a
     chunk already exists it is skipped, so an interrupted run resumes where it left off.
   - News days are Argentine days, and a day is only downloaded once it has ended (see 4).
@@ -67,9 +68,9 @@ Figures come from tests run between 8 and 17 December 2026.
   - Downloading the news history stayed within Google's monthly free usage.
   - If the pipeline stops for more than 7 days, the SerpApi data for those days is lost.
   - The raw files are not in Git, so a backup copy is kept elsewhere.
-  - To build one day, `transform --day` reads all of `data/raw`, so a day and the
+  - To build one day, `transform --day` reads all the raw tables, so a day and the
     history are built the same way. With the current data it takes a few seconds. A
-    possible improvement, not made: read only the raw files that cover that day.
+    possible improvement, not made: read only the files that cover that day.
 
 ## 4. The pipeline runs daily, after the Argentine day ends
 
@@ -147,8 +148,8 @@ Figures come from tests run between 8 and 17 December 2026.
   - `CREATE TABLE IF NOT EXISTS` does not change an existing table: a new column or
     type has to be changed by hand.
   - If Redshift is down, `create_tables` fails and nothing is downloaded that day.
-    Recovery is manual: `fetch_serpapi --hours 168` within 7 days; news and trends
-    can be downloaded again at any time.
+    Recovery is manual: `fetch_serpapi --hours 168` within 7 days, then `load_raw`
+    before `transform`; news and trends can be downloaded again at any time.
 
 ## 7. The gold tables are built inside Redshift with SQL
 
@@ -204,13 +205,16 @@ Figures come from tests run between 8 and 17 December 2026.
 - **Decision:**
   - Three tables: `raw_news`, `raw_google_trends` and `raw_serpapi`. They hold the
     files unmodified, plus `source_file` (the file name, never a path) and
-    `loaded_at`. Titles keep their encoding errors, dates stay as text and empty
-    fields are NULL.
+    `loaded_at`. Titles keep their HTML entities undecoded (`&#xF3;` instead of `ó`),
+    dates stay as text and empty fields are NULL.
   - SerpApi goes in as one row per file, with the whole JSON in a `SUPER` column.
   - A file is loaded if its name is not in its table yet. The tables are sorted by
     `source_file`. A run loads every pending file in one transaction; `--before`
     limits it to older files.
-  - In the DAG, `load_raw` runs after the downloads, next to `stage_day`.
+  - The raw tables are the source of the pipeline: `transform` reads them, not
+    `data/raw`. `data/raw` is the landing zone where the downloads are written
+    before `load_raw` copies them.
+  - In the DAG, `load_raw` runs after the downloads and before `stage_day`.
 - **Why:**
   - Raw files never change once written, so the name is enough to know a file is
     loaded, and a missed day is picked up by the next run.
@@ -220,11 +224,23 @@ Figures come from tests run between 8 and 17 December 2026.
   - The same news or trend can appear in two files whose dates overlap. Raw keeps
     both; staging removes the duplicates.
   - A file replaced by hand is not loaded again. Its rows have to be deleted first.
+  - When the same trend is in two files with different values, staging keeps the
+    one from the file that covers fewer days, then the one with the latest name. The
+    download time of a CSV is not stored; with the current data this rule keeps the
+    newest download (12 and 13 December, downloaded again on 17 December), and the
+    staging is the same as when it was built from the files.
+  - `transform` now needs Redshift. If Redshift is down, no staging is built.
+  - SerpApi files from 87 KB to 794 KB load without problems, and reading them back
+    gives the same JSON. The 65,535-byte limit of Redshift applies to each text
+    value inside the JSON, not to the whole document.
+  - Two `load_raw` runs at the same time are not protected: both can see a file as
+    pending and load it twice. In the DAG, `max_active_runs=1` prevents it; a manual
+    run while the DAG is running does not.
 - **What each layer does:**
 
   | From → to          | Done by            | What changes                                                                                                  |
   | ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-  | files → raw tables | `load_raw`         | Nothing. Adds `source_file` and `loaded_at`.                                                                  |
+  | files → raw tables | `load_raw`         | Empty fields become NULL; SerpApi JSON becomes `SUPER`. Adds `source_file` and `loaded_at`.                   |
   | raw → staging      | `transform`        | Duplicates removed, titles decoded, Argentine days, one row per day a SerpApi trend was alive, types checked. |
   | staging → silver   | `load`             | Timestamps in UTC, `categories` as JSON text, local-time columns left out.                                    |
   | silver → gold      | `build_gold` (SQL) | Trends with their SerpApi detail, and articles per term, outlet and day.                                      |

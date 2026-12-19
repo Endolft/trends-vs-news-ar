@@ -1,7 +1,10 @@
-"""Build the staging of one or more days from data/raw, one Parquet file per source.
+"""Build the staging of one or more days from the raw tables in Redshift.
 
-Run:       uv run python -m trends_vs_news_ar.transform --day 2026-12-16
-Backfill:  uv run python -m trends_vs_news_ar.transform --from 2026-12-06 --to 2026-12-16
+Run:       uv run --env-file .env python -m trends_vs_news_ar.transform --day 2026-12-16
+Backfill:  uv run --env-file .env python -m trends_vs_news_ar.transform --from 2026-12-06 --to 2026-12-16
+
+One Parquet file per source and day. data/raw is only where downloads land: load_raw
+copies it to Redshift first.
 """
 
 import argparse
@@ -10,21 +13,10 @@ from pathlib import Path
 
 import pandas as pd
 
-from trends_vs_news_ar.initial_load import (
-    combine,
-    load_csvs,
-    load_serpapi,
-    serpapi_by_day,
-)
+from trends_vs_news_ar.initial_load import combine, serpapi_by_day
 from trends_vs_news_ar.paths import STAGING_DIR
-from trends_vs_news_ar.schemas import (
-    NEWS,
-    NEWS_RAW,
-    SERPAPI,
-    TRENDS,
-    TRENDS_RAW,
-    check,
-)
+from trends_vs_news_ar.read_raw import read_raw
+from trends_vs_news_ar.schemas import NEWS, SERPAPI, TRENDS, check
 from trends_vs_news_ar.staging import clean_news, clean_serpapi, clean_trends
 from trends_vs_news_ar.storage import save_parquet
 
@@ -51,23 +43,20 @@ def rows_of_day(df: pd.DataFrame, source: str, day: date) -> pd.DataFrame:
 
 
 def load_clean() -> dict[str, pd.DataFrame]:
-    """Read data/raw and clean the three sources, all days at once.
+    """Read the raw tables and clean the three sources, all days at once.
 
     Duplicates between files are dropped first, as the history did, so a single day
     comes out the same as it did in the history.
     """
-    news = combine(
-        load_csvs("news_*.csv", NEWS_RAW), key=["url"], sort_by=["seen_at", "title"]
-    )
+    news_raw, trends_raw, downloads = read_raw()
+    news = combine([news_raw], key=["url"], sort_by=["seen_at", "title"])
     trends = combine(
-        load_csvs("trends_*.csv", TRENDS_RAW),
-        key=["refresh_date", "term"],
-        sort_by=["refresh_date", "term"],
+        [trends_raw], key=["refresh_date", "term"], sort_by=["refresh_date", "term"]
     )
     return {
         "news": clean_news(news),
         "trends": clean_trends(trends),
-        "serpapi": clean_serpapi(serpapi_by_day(load_serpapi())),
+        "serpapi": clean_serpapi(serpapi_by_day(downloads)),
     }
 
 

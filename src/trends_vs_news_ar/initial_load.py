@@ -30,19 +30,32 @@ def load_csvs(pattern: str, schema: dict[str, str]) -> list[pd.DataFrame]:
     return frames
 
 
+def serpapi_frame(data: SerpApiResponse) -> pd.DataFrame:
+    """The trends of one SerpApi download, with when it was made and its window."""
+    downloaded_at = pd.Timestamp(data["search_metadata"]["created_at"])
+    df = pd.DataFrame(data["trending_searches"])
+    df["downloaded_at"] = downloaded_at
+    df["snapshot_date"] = downloaded_at.tz_convert(TIMEZONE).date()
+    df["hours"] = data["search_parameters"]["hours"]
+    return df
+
+
+def newest_first(frames: list[pd.DataFrame]) -> list[pd.DataFrame]:
+    """SerpApi downloads sorted by the time in the JSON, newest first.
+
+    File names do not follow download order: 2026-12-12_48h.json is the older one.
+    """
+    return sorted(frames, key=lambda df: df["downloaded_at"].iloc[0], reverse=True)
+
+
 def load_serpapi() -> list[pd.DataFrame]:
     """Read every SerpApi JSON in data/raw as it comes, newest download first."""
-    frames = []
-    for path in RAW_DIR.glob("serpapi/*.json"):
-        data: SerpApiResponse = json.loads(path.read_text(encoding="utf-8"))
-        downloaded_at = pd.Timestamp(data["search_metadata"]["created_at"])
-        df = pd.DataFrame(data["trending_searches"])
-        df["downloaded_at"] = downloaded_at
-        df["snapshot_date"] = downloaded_at.tz_convert(TIMEZONE).date()
-        df["hours"] = data["search_parameters"]["hours"]
-        frames.append(df)
-    # File names do not follow download order: 2026-12-12_48h.json is the older one.
-    return sorted(frames, key=lambda df: df["downloaded_at"].iloc[0], reverse=True)
+    return newest_first(
+        [
+            serpapi_frame(json.loads(path.read_text(encoding="utf-8")))
+            for path in RAW_DIR.glob("serpapi/*.json")
+        ]
+    )
 
 
 def serpapi_by_day(downloads: list[pd.DataFrame]) -> pd.DataFrame:

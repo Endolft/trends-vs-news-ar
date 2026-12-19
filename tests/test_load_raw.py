@@ -3,8 +3,7 @@ from pathlib import Path
 
 import psycopg2
 import pytest
-from test_build_gold import FakeConnection
-from test_warehouse import render
+from helpers import FakeConnection, render
 
 from trends_vs_news_ar import load_raw as raw
 from trends_vs_news_ar.warehouse import create_table_sql
@@ -168,3 +167,25 @@ def test_only_loads_just_that_file_and_it_must_be_pending(
         raw.main(["--only", "2026-12-18.json"])
     with pytest.raises(SystemExit, match="missing.json is not a raw file"):
         raw.main(["--only", "missing.json"])
+
+
+def test_trends_ranks_and_regions_are_integers(raw_dir):
+    path = raw_dir / "trends_2026-12-12_2026-12-12.csv"
+    path.write_text(
+        "refresh_date,term,mejor_puesto,regiones\n2026-12-12,unión - vélez,4,24\n"
+    )
+
+    rows = raw.csv_rows(path, "raw_google_trends")
+
+    assert rows == [("2026-12-12", "unión - vélez", 4, 24, path.name)]
+    assert all(type(v) is int for v in rows[0][2:4])
+
+
+def test_a_csv_with_other_columns_fails(raw_dir):
+    path = raw_dir / "news_2026-12-12_2026-12-12.csv"
+    path.write_text(
+        "seen_at,outlet,url\n20261212030000,tn.com.ar,https://tn.com.ar/a\n"
+    )
+
+    with pytest.raises(ValueError, match="expected columns"):
+        raw.csv_rows(path, "raw_news")

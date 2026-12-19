@@ -3,56 +3,12 @@ from datetime import date
 
 import psycopg2
 import pytest
-from test_warehouse import render
+from helpers import FakeConnection, render
 
 from trends_vs_news_ar import build_gold as gold
 from trends_vs_news_ar.warehouse import TABLES, create_table_sql
 
 DAY = date(2026, 12, 10)
-
-
-class FakeCursor:
-    """Records each statement; fails on the first one that contains `fail_on`."""
-
-    def __init__(self, conn):
-        self.conn = conn
-        self.rowcount = 3
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def execute(self, query, params=None):
-        text = render(query)
-        if self.conn.fail_on and self.conn.fail_on in text:
-            raise psycopg2.Error("boom")
-        self.conn.executed.append((text, params))
-
-    def fetchall(self):
-        return [(day,) for day in self.conn.silver_days]
-
-
-class FakeConnection:
-    def __init__(self, fail_on=None, silver_days=()):
-        self.fail_on = fail_on
-        self.silver_days = silver_days
-        self.executed = []
-        self.commits = 0
-        self.rollbacks = 0
-
-    def cursor(self):
-        return FakeCursor(self)
-
-    def commit(self):
-        self.commits += 1
-
-    def rollback(self):
-        self.rollbacks += 1
-
-    def close(self):
-        pass
 
 
 def target(text: str) -> tuple[str, str]:

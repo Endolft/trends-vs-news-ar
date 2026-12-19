@@ -1,4 +1,4 @@
-from psycopg2 import sql
+from helpers import render
 
 from trends_vs_news_ar.warehouse import (
     batches,
@@ -6,15 +6,6 @@ from trends_vs_news_ar.warehouse import (
     delete_day_sql,
     insert_sql,
 )
-
-
-def render(query: sql.Composable) -> str:
-    """Roughly the SQL psycopg2 would send. The real one needs a connection."""
-    if isinstance(query, sql.Composed):
-        return "".join(render(part) for part in query.seq)
-    if isinstance(query, sql.Identifier):
-        return ".".join(f'"{name}"' for name in query.strings)
-    return query.string
 
 
 # The schema starts with a digit: unquoted, Redshift rejects it.
