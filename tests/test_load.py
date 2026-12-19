@@ -1,6 +1,7 @@
 from datetime import date, datetime
 
 import pytest
+from helpers import FakeConnection
 from test_staging import make_serpapi
 
 from trends_vs_news_ar import load, transform
@@ -48,3 +49,43 @@ def test_a_missing_day_fails_before_connecting(monkeypatch, tmp_path):
 
     with pytest.raises(SystemExit, match="Missing staging files"):
         load.main(["--day", "2026-12-16"])
+
+
+def test_load_takes_a_day_or_a_range():
+    assert load.parse_args(["--day", "2026-12-16"]) == ([date(2026, 12, 16)], True)
+    assert load.parse_args(["--from", "2026-12-15", "--to", "2026-12-16"]) == (
+        [date(2026, 12, 15), date(2026, 12, 16)],
+        False,
+    )
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["--day", "2026-12-16", "--from", "2026-12-15", "--to", "2026-12-16"],
+        ["--from", "2026-12-16", "--to", "2026-12-15"],
+        ["--from", "2026-12-16"],
+    ],
+)
+def test_load_rejects_other_combinations(argv):
+    with pytest.raises(SystemExit):
+        load.parse_args(argv)
+
+
+def test_a_range_prints_the_days_without_staging_files(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(transform, "STAGING_DIR", tmp_path)
+    for source in load.SILVER:
+        transform.day_path(source, date(2026, 12, 15)).parent.mkdir(parents=True)
+        transform.day_path(source, date(2026, 12, 15)).touch()
+    # Only the skipped-days message is tested: reading and inserting are faked.
+    monkeypatch.setattr(load.pd, "read_parquet", lambda path: None)
+    monkeypatch.setattr(load, "to_silver", lambda source, df: None)
+    monkeypatch.setattr(load, "records", lambda df: [("row",)])
+    monkeypatch.setattr(load, "insert", lambda cur, schema, table, rows: None)
+    monkeypatch.setattr(load, "connect", FakeConnection)
+    monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
+
+    load.main(["--from", "2026-12-15", "--to", "2026-12-16"])
+
+    assert "Skipped, no staging files: 2026-12-16" in capsys.readouterr().out

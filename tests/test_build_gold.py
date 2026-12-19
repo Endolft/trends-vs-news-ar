@@ -96,3 +96,24 @@ def test_the_sql_file_has_the_day_parameter_and_no_stray_percent():
         # The columns of each INSERT are those of its table, in the same order.
         columns = text.split("INSERT INTO {" + table + "}")[1].split(")")[0]
         assert [c.strip(" (\n") for c in columns.split(",")] == list(TABLES[table])
+
+
+def test_silver_days_are_those_with_rows_in_every_required_table():
+    days = {
+        "silver_news": [date(2026, 12, 10), date(2026, 12, 11)],
+        "silver_google_trends": [date(2026, 12, 11), date(2026, 12, 12)],
+    }
+    conn = FakeConnection()
+    with conn.cursor() as cur:
+        cur.fetchall = lambda: [(d,) for d in days[conn.executed[-1][0].split('"')[5]]]
+        ready = gold.silver_days(cur, "s", date(2026, 12, 10), date(2026, 12, 12))
+
+    assert ready == {date(2026, 12, 11)}
+
+
+def test_build_gold_takes_a_day_or_a_range():
+    assert gold.parse_args(["--day", "2026-12-10"], "x") == ([DAY], True)
+    assert gold.parse_args(["--from", "2026-12-10", "--to", "2026-12-11"], "x") == (
+        [DAY, date(2026, 12, 11)],
+        False,
+    )

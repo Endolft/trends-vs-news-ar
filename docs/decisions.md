@@ -67,7 +67,9 @@ Figures come from tests run between 8 and 17 December 2026.
 - **Consequences:**
   - Downloading the news history stayed within Google's monthly free usage.
   - If the pipeline stops for more than 7 days, the SerpApi data for those days is lost.
-  - The raw files are not in Git. The raw tables in Redshift hold a copy (see 8).
+  - The raw files are not in Git. The raw tables in Redshift hold a copy of every raw
+    file, which matters for SerpApi: its history cannot be downloaded again after 7
+    days (see 8).
   - To build one day, `transform --day` reads all the raw tables, so a day and the
     history are built the same way. In Airflow, `stage_day` takes about 10 seconds
     reading the raw tables (9.6 to 11.0 seconds on 19 December), against 1 to 3
@@ -143,6 +145,8 @@ Figures come from tests run between 8 and 17 December 2026.
     from S3.
   - Each run deletes its days and inserts them again, in a single transaction.
   - The DAG creates the tables before downloading anything.
+  - Silver has no SQL file. It is built in Python and loaded as it is; the only SQL is
+    the `DELETE` and the `INSERT`. The SQL transformations start at gold.
 - **Why:** Redshift does not enforce primary keys, so deleting the day first is what
   keeps a day from being loaded twice. With one transaction, a failed load leaves the
   tables as they were.
@@ -165,7 +169,8 @@ Figures come from tests run between 8 and 17 December 2026.
     volume, categories and times through a `LEFT JOIN` on the day and the normalized
     text. A query can appear more than once in a day, so only one is kept per
     normalized text before the join: highest volume first, then the latest start,
-    then the query. The join never adds rows, and the result is always the same.
+    then the query (`ROW_NUMBER()` in the SQL; an empty volume goes last). The join
+    never adds rows, and the result is always the same.
   - `in_serpapi` and the SerpApi columns are empty, not false, when SerpApi has no
     complete data that day: no rows for the day, or the first day in silver, which is
     always partial (see 5). The rule does not depend on a date written in the code.
@@ -177,12 +182,17 @@ Figures come from tests run between 8 and 17 December 2026.
     and every other character turned into a space. A term that is left empty matches
     nothing.
   - Same day only: the news of a day are compared with the trends of that day.
+  - Gold is stored as tables, not views. Each day is computed once, when it is built,
+    and every reader gets the same stored result. The cost is that a day can be out
+    of date until it is built again, which is fine for a daily pipeline.
 - **Why:**
   - The data is already in Redshift, and gold only needs joins and counts.
   - The Google trends list is the base because it has the longest history.
   - The two trend sources mostly share their terms: from 6 to 11 December, 129 of
     143 Google trends terms appear in SerpApi when compared in lowercase only, and
-    130 with the full normalization.
+    130 with the full normalization. From 6 to 16 December, 245 of 275 term-days
+    (89%) were found in SerpApi; the rest keep only the BigQuery fields
+    (`in_serpapi` is false).
   - An outlet that wrote nothing about a trend is a result. Without a row with zero,
     it could not be told apart from missing data. The total lets outlets of different
     sizes be compared.
@@ -190,8 +200,9 @@ Figures come from tests run between 8 and 17 December 2026.
 - **Consequences:**
   - Football matches are written with a hyphen in the trends ("arsenal - bournemouth"),
     while titles usually say "vs" or name one team, so they rarely match.
-  - Generic one-word terms like "discapacidad", "chile" and "el niño" match titles
-    that are not about the trend. Terms written another way in the titles (plurals, nicknames) are missed.
+  - Broad terms such as "discapacidad", "chile" or "el niño" also match titles that
+    are about something else, so their counts are too high. Terms written another way
+    in the titles (plurals, nicknames) are missed.
   - `trend_rank` comes from `mejor_puesto`, which can tie between terms of the same
     day, and a day can have up to 36 terms (see 2).
   - News about a trend published the next day is not counted.
@@ -218,6 +229,8 @@ Figures come from tests run between 8 and 17 December 2026.
     before `load_raw` copies them.
   - In the DAG, `load_raw` runs after the downloads and before `stage_day`.
 - **Why:**
+  - The raw tables hold a copy of every raw file. The SerpApi history cannot be
+    downloaded again after 7 days, and the files are not in Git.
   - Raw files never change once written, so the name is enough to know a file is
     loaded, and a missed day is picked up by the next run.
   - The SerpApi JSON is nested (categories, related queries), and `SUPER` keeps it
@@ -225,6 +238,11 @@ Figures come from tests run between 8 and 17 December 2026.
 - **Consequences:**
   - The same news or trend can appear in two files whose dates overlap. Raw keeps
     both; staging removes the duplicates.
+  - The news files are cut in two ways. The early ones, up to 11 December, and the
+    12–13 December file start at 00:00 UTC and cover UTC days. The daily ones cover
+    Argentine days, from 03:00 UTC to 02:45 UTC of the next day. Staging assigns the
+    Argentine day after reading all the raw data, so the cut does not matter. Raw
+    also has news of 5 November (Argentine day), which staging drops.
   - A file replaced by hand is not loaded again. Its rows have to be deleted first.
   - When the same trend is in two files with different values, staging keeps the
     one from the file that covers fewer days, then the one with the latest name. The
@@ -249,7 +267,41 @@ Figures come from tests run between 8 and 17 December 2026.
   | staging → silver   | `load`             | Timestamps in UTC, `categories` as JSON text, local-time columns left out.                                    |
   | silver → gold      | `build_gold` (SQL) | Trends with their SerpApi detail, and articles per term, outlet and day.                                      |
 
-## 9. What the data can and cannot say
+## 9. How Airflow runs the pipeline
+
+- **Decision:**
+  - Every task is a `BashOperator` that runs a module with the project's own virtual
+    environment (`/opt/project/.venv`), separate from Airflow's.
+  - Credentials come from `.env` through `env_file` in `docker-compose.yml`; the
+    Google service-account file is mounted read-only.
+  - `catchup=False` and `max_active_runs=1`: only the latest missed run is created,
+    and runs never overlap.
+  - `start_date` is 6 December 2026, the first day with all three sources.
+  - `create_tables` runs first. If Redshift is down, nothing is downloaded that day
+    (see 6).
+  - Retries: 3, every 5 minutes, by default; 6, every 15 minutes, for `fetch_news`
+    and `fetch_trends`, which wait for BigQuery (see 4).
+  - The web login (`airflow` / `airflow`) is a local default, and the port is bound
+    to `127.0.0.1`, so only this computer can reach it.
+- **Why:** each task runs the same command as a manual run, so a day can be
+  recovered by hand step by step, and Airflow's own packages never mix with the
+  project's.
+
+## 10. The layers: ETL until silver, ELT for gold
+
+| Layer         | Where                    | Written by                                       | Why it exists                                                                                                                          |
+| ------------- | ------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Landing files | `data/raw/`              | `fetch_serpapi`, `fetch_news`, `fetch_trends_bq` | A download costs SerpApi quota or BigQuery bytes. If a load fails, the file is kept and the load is retried without downloading again. |
+| Raw tables    | Redshift `raw_*`         | `load_raw`                                       | The files, unmodified, in the warehouse. The pipeline reads them (see 8).                                                              |
+| Staging       | `data/staging/`, Parquet | `transform`                                      | Clean data, one file per source and day, typed and checked against `schemas.py`.                                                       |
+| Silver        | Redshift `silver_*`      | `load`                                           | The staging in the warehouse, day by day (see 6).                                                                                      |
+| Gold          | Redshift `gold_*`        | `build_gold` (SQL)                               | The tables the comparison is made from (see 7).                                                                                        |
+
+- Up to silver, Python transforms the data outside the warehouse and then loads it:
+  ETL.
+- Gold is SQL that runs inside Redshift on data already loaded: ELT.
+
+## 11. What the data can and cannot say
 
 - Trends measure what people **search for**, not what they read.
 - News is what GDELT captured from the listed outlets, not everything published.

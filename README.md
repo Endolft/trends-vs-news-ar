@@ -103,29 +103,46 @@ Files already downloaded are not downloaded again. Design decisions are in
 
 ## Status
 
-In progress.
+The whole pipeline works and Airflow runs it every day: download, raw tables,
+staging, silver and gold.
+
+## What each source covers
+
+As of 18 Dec 2026:
+
+| Source                   | From                                       |
+| ------------------------ | ------------------------------------------ |
+| News (GDELT)             | 6 Nov 2026                                 |
+| Google Trends (BigQuery) | 6 Nov 2026                                 |
+| SerpApi                  | 5 Dec 2026 (complete days from 6 Dec 2026) |
+
+Files are not days: the early history files are chunks of several days.
 
 ## How the data flows
 
-| Layer   | Where                                                                    | What it holds                                       |
-| ------- | ------------------------------------------------------------------------ | --------------------------------------------------- |
-| landing | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded            |
-| raw     | Redshift: `raw_news`, `raw_google_trends`, `raw_serpapi`                 | The same files, unmodified; the pipeline reads them |
-| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day             |
-| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day                      |
+| Layer   | Where                                                                    | What it holds                                                                |
+| ------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| landing | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded                                     |
+| raw     | Redshift: `raw_news`, `raw_google_trends`, `raw_serpapi`                 | The same files, unmodified; the pipeline reads them                          |
+| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day                                      |
+| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day                                               |
+| gold    | Redshift: `gold_daily_trends`, `gold_trend_coverage`                     | Per-day trends with their SerpApi detail, and notes per term, outlet and day |
 
 ## Run it with Docker (Airflow)
 
 1. Create `.env` as in the steps above. `GOOGLE_APPLICATION_CREDENTIALS` must be the path
    of the service-account JSON on your machine; it is mounted read-only into the container.
 2. Start everything: `docker compose up --build -d`
-3. Open Airflow at http://localhost:8080 and unpause the
-   `daily_ingest` DAG.
-4. Stop it with `docker compose down`. Do not add `-v`: it deletes the volume with
-   Airflow's metadata.
+3. Open Airflow at http://localhost:8080, log in with `airflow` / `airflow` and unpause
+   the `daily_ingest` DAG. That login is the local default defined in
+   `docker-compose.yml`, not a secret: the port is bound to `127.0.0.1`, so it is only
+   reachable from this computer.
+4. Stop it with `docker compose down`. Never use `docker compose down -v`: it deletes
+   the volume with Airflow's metadata.
 
-Rebuild with `--build` after changing anything in `src/`: the code is copied into the
-image, while `dags/` is mounted and picked up right away.
+Rebuild with `docker compose up --build -d` after changing anything in `src/` or
+`sql/`: they are copied into the image. `dags/` is mounted, so the DAG file comes from
+the folder on disk and follows the checked-out branch.
 
 ### The `daily_ingest` DAG
 
@@ -160,6 +177,25 @@ run at a time. Every task can run twice for the same day without duplicating dat
   After a manual download, run `load_raw` before `transform`: the staging is built
   from the raw tables, not from `data/raw/`.
 
+### Recovering a missed day
+
+Airflow has to be up at 00:00. On a laptop, `caffeinate -i` keeps it awake. To recover
+a day after it ended, with `D` that day:
+
+```bash
+uv run --env-file .env python -m trends_vs_news_ar.fetch_serpapi --hours 168
+uv run --env-file .env python -m trends_vs_news_ar.fetch_news --start D --end D
+uv run --env-file .env python -m trends_vs_news_ar.fetch_trends_bq --start D --end D
+uv run --env-file .env python -m trends_vs_news_ar.load_raw
+uv run --env-file .env python -m trends_vs_news_ar.transform --day D
+uv run --env-file .env python -m trends_vs_news_ar.load --day D
+uv run --env-file .env python -m trends_vs_news_ar.build_gold --day D
+```
+
+Download SerpApi only after the day ended: a download only assigns the days that
+ended inside its window. It is skipped if a file with today's name already exists
+(`<today>_168h.json`).
+
 ## What each file does
 
 | File                               | What it does                                                              |
@@ -178,6 +214,6 @@ run at a time. Every task can run twice for the same day without duplicating dat
 | `bq.py`                            | BigQuery client and arguments shared by the fetch scripts                 |
 | `storage.py`                       | Writes files through a `.tmp` file, so a crash never leaves half a file   |
 | `staging.py`                       | Cleaning steps for each source and the days a SerpApi trend belongs to    |
-| `initial_load.py`                  | Reads and merges all raw downloads; `transform` uses its functions        |
+| `frames.py`                        | Joins rows from several files and SerpApi downloads, newest first         |
 | `dags/daily_ingest.py`             | The Airflow DAG                                                           |
 | `Dockerfile`, `docker-compose.yml` | Airflow and its database, with the project in its own virtual environment |

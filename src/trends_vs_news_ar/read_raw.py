@@ -11,7 +11,7 @@ import pandas as pd
 import psycopg2
 from psycopg2 import sql
 
-from trends_vs_news_ar.initial_load import newest_first, serpapi_frame
+from trends_vs_news_ar.frames import newest_first, serpapi_frame
 from trends_vs_news_ar.schemas import NEWS_RAW, TRENDS_RAW, check
 from trends_vs_news_ar.warehouse import connect, safe_error, table_name
 

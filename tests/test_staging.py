@@ -2,7 +2,7 @@ from datetime import date
 
 import pandas as pd
 
-from trends_vs_news_ar.initial_load import serpapi_by_day
+from trends_vs_news_ar.frames import serpapi_by_day
 from trends_vs_news_ar.schemas import NEWS, SERPAPI, TRENDS, check
 from trends_vs_news_ar.staging import (
     TIMEZONE,
@@ -36,7 +36,7 @@ def make_serpapi(
     hours: int = 24,
     volume: int = 20000,
 ) -> pd.DataFrame:
-    """One trend from one download, as load_serpapi returns it. Times are Argentine."""
+    """One trend from one download, as serpapi_frame returns it. Times are Argentine."""
     return pd.DataFrame(
         {
             "downloaded_at": [argentine_time(downloaded_at).tz_convert("UTC")],

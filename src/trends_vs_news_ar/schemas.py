@@ -52,7 +52,7 @@ UTC_TIME = "datetime64[us, UTC]"
 # sees "object", so it would not notice a text in its place.
 DAY = "object"
 
-# --- CSV tables, as downloaded (data/raw) and combined (data/combined) ---
+# --- CSV tables, as downloaded (data/raw) and read back from the raw tables ---
 
 NEWS_RAW = {
     "seen_at": "int64",  # UTC, written as 20261128234500
