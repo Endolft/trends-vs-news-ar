@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from trends_vs_news_ar.initial_load import combine, serpapi_by_day
+from trends_vs_news_ar.frames import combine, serpapi_by_day
 from trends_vs_news_ar.paths import STAGING_DIR
 from trends_vs_news_ar.read_raw import read_raw
 from trends_vs_news_ar.schemas import NEWS, SERPAPI, TRENDS, check
