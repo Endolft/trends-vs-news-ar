@@ -67,10 +67,12 @@ Figures come from tests run between 8 and 17 December 2026.
 - **Consequences:**
   - Downloading the news history stayed within Google's monthly free usage.
   - If the pipeline stops for more than 7 days, the SerpApi data for those days is lost.
-  - The raw files are not in Git, so a backup copy is kept elsewhere.
+  - The raw files are not in Git. The raw tables in Redshift hold a copy (see 8).
   - To build one day, `transform --day` reads all the raw tables, so a day and the
-    history are built the same way. With the current data it takes a few seconds. A
-    possible improvement, not made: read only the files that cover that day.
+    history are built the same way. In Airflow, `stage_day` takes about 10 seconds
+    reading the raw tables (9.6 to 11.0 seconds on 19 December), against 1 to 3
+    seconds when it read the files. A possible improvement, not made: read only the
+    files that cover that day.
 
 ## 4. The pipeline runs daily, after the Argentine day ends
 
@@ -200,7 +202,7 @@ Figures come from tests run between 8 and 17 December 2026.
 
 ## 8. The raw layer in Redshift
 
-- **Context:** the raw files only live on one machine and a backup. The warehouse
+- **Context:** the raw files only lived on one machine, outside Git. The warehouse
   should also hold the data exactly as it was received.
 - **Decision:**
   - Three tables: `raw_news`, `raw_google_trends` and `raw_serpapi`. They hold the
@@ -233,6 +235,8 @@ Figures come from tests run between 8 and 17 December 2026.
   - SerpApi files from 87 KB to 794 KB load without problems, and reading them back
     gives the same JSON. The 65,535-byte limit of Redshift applies to each text
     value inside the JSON, not to the whole document.
+  - The first `load_raw` run in Airflow took 41 seconds; runs with one day or
+    nothing pending take 2 to 3 seconds.
   - Two `load_raw` runs at the same time are not protected: both can see a file as
     pending and load it twice. In the DAG, `max_active_runs=1` prevents it; a manual
     run while the DAG is running does not.
