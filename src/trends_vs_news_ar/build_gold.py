@@ -3,7 +3,7 @@
 Run:       uv run --env-file .env python -m trends_vs_news_ar.build_gold --day 2026-12-16
 Backfill:  uv run --env-file .env python -m trends_vs_news_ar.build_gold --from 2026-11-06 --to 2026-12-16
 
-Each day is deleted from both gold tables and built again with the INSERT ... SELECT
+Each day is deleted from every gold table and built again with the INSERT ... SELECT
 statements in sql/build_gold.sql, all in one transaction.
 """
 
@@ -27,7 +27,7 @@ from trends_vs_news_ar.warehouse import (
 )
 
 SQL_FILE = SQL_DIR / "build_gold.sql"
-GOLD = ["gold_daily_trends", "gold_trend_coverage"]
+GOLD = ["gold_trend_coverage"]
 # A day is built only if both have rows. SerpApi is optional: before 5 December
 # there is none, and the gold columns that come from it stay empty.
 REQUIRED = ["silver_news", "silver_google_trends"]
@@ -36,12 +36,14 @@ REQUIRED = ["silver_news", "silver_google_trends"]
 def load_statements(path: Path = SQL_FILE) -> dict[str, str]:
     """The INSERT ... SELECT of each gold table in the SQL file, by table name."""
     statements = {}
+    targets = []
     for text in path.read_text(encoding="utf-8").split(";"):
         target = re.search(r"INSERT INTO \{(\w+)\}", text)
         if target:
+            targets.append(target.group(1))
             statements[target.group(1)] = text.strip()
-    if sorted(statements) != sorted(GOLD):
-        raise ValueError(f"{path.name} must have one INSERT for each of {GOLD}")
+    if sorted(targets) != sorted(GOLD):
+        raise ValueError(f"{path.name} must have exactly one INSERT for each of {GOLD}")
     return statements
 
 
@@ -67,7 +69,7 @@ def silver_days(cur, schema: str, first: date, last: date) -> set[date]:
 
 
 def build_gold(conn, schema: str, days: list[date]) -> dict[str, int]:
-    """Delete and rebuild the days in both gold tables, in one transaction.
+    """Delete and rebuild the days in every gold table, in one transaction.
 
     Returns the rows inserted per table. On an error nothing is kept.
     """

@@ -61,10 +61,12 @@ TABLES = {
         "duration_minutes": "INTEGER",  # empty while the trend is active
         "start_date": "DATE",
     },
-    # Built in Redshift from silver by sql/build_gold.sql.
-    "gold_daily_trends": {
+    # Built in Redshift from silver by sql/build_gold.sql. One row per term, outlet
+    # and day: the term columns repeat for every outlet, so never sum them.
+    "gold_trend_coverage": {
         "date": "DATE",
         "term": "VARCHAR(256)",
+        "outlet": "VARCHAR(256)",
         "trend_rank": "INTEGER",
         "in_serpapi": "BOOLEAN",  # empty when SerpApi has no complete data that day
         "active": "BOOLEAN",
@@ -73,12 +75,7 @@ TABLES = {
         "categories": "VARCHAR(1024)",
         "start_utc": "TIMESTAMP",
         "end_utc": "TIMESTAMP",
-    },
-    "gold_trend_coverage": {
-        "date": "DATE",
-        "term": "VARCHAR(256)",
-        "outlet": "VARCHAR(256)",
-        "trend_rank": "INTEGER",
+        "duration_minutes": "INTEGER",  # empty while the trend is active
         "notes_about_term": "INTEGER",
         "total_outlet_notes_day": "INTEGER",
     },
@@ -87,7 +84,6 @@ DAY_COLUMN = {
     "silver_news": "date",
     "silver_google_trends": "refresh_date",
     "silver_serpapi_trends": "date",
-    "gold_daily_trends": "date",
     "gold_trend_coverage": "date",
 }
 # Raw tables have no day column: they are sorted and replaced by file.

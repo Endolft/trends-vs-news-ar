@@ -18,23 +18,20 @@ def target(text: str) -> tuple[str, str]:
 
 def test_each_table_is_deleted_before_it_is_built_and_committed_once():
     conn = FakeConnection()
+    days = [DAY, date(2026, 12, 11)]
 
-    rows = gold.build_gold(conn, "1schema", [DAY])
+    rows = gold.build_gold(conn, "1schema", days)
 
-    assert [target(text) for text, _ in conn.executed] == [
-        ("DELETE FROM", "gold_daily_trends"),
-        ("INSERT INTO", "gold_daily_trends"),
-        ("DELETE FROM", "gold_trend_coverage"),
-        ("INSERT INTO", "gold_trend_coverage"),
-    ]
-    assert [params for _, params in conn.executed] == [
-        (DAY,),
-        {"day": DAY},
-        (DAY,),
-        {"day": DAY},
-    ]
+    expected = []
+    for day in days:
+        for table in gold.GOLD:
+            expected += [
+                (("DELETE FROM", table), (day,)),
+                (("INSERT INTO", table), {"day": day}),
+            ]
+    assert [(target(text), params) for text, params in conn.executed] == expected
     assert conn.commits == 1
-    assert rows == {"gold_daily_trends": 3, "gold_trend_coverage": 3}
+    assert rows == dict.fromkeys(gold.GOLD, 3 * len(days))
 
 
 def test_an_error_rolls_back_and_commits_nothing():
@@ -74,17 +71,55 @@ def test_a_range_skips_the_days_without_silver_rows(monkeypatch, capsys):
     )
 
 
+def test_the_coverage_table_has_its_columns_in_order():
+    assert list(TABLES["gold_trend_coverage"]) == [
+        "date",
+        "term",
+        "outlet",
+        "trend_rank",
+        "in_serpapi",
+        "active",
+        "search_volume",
+        "increase_percentage",
+        "categories",
+        "start_utc",
+        "end_utc",
+        "duration_minutes",
+        "notes_about_term",
+        "total_outlet_notes_day",
+    ]
+
+
 def test_gold_tables_have_their_types_sortkey_and_loaded_at():
-    daily = render(create_table_sql("s", "gold_daily_trends"))
     coverage = render(create_table_sql("s", "gold_trend_coverage"))
 
-    assert '"in_serpapi" BOOLEAN' in daily
-    assert '"search_volume" BIGINT' in daily
-    assert '"notes_about_term" INTEGER' in coverage
-    assert '"outlet" VARCHAR(256)' in coverage
-    for ddl in (daily, coverage):
+    assert '"in_serpapi" BOOLEAN' in coverage
+    assert '"search_volume" BIGINT' in coverage
+    assert '"duration_minutes" INTEGER' in coverage
+    assert '"total_outlet_notes_day" INTEGER' in coverage
+    for table in gold.GOLD:
+        ddl = render(create_table_sql("s", table))
         assert '"loaded_at" TIMESTAMP DEFAULT GETDATE()' in ddl
         assert ddl.endswith('SORTKEY ("date")')
+
+
+def test_the_sql_file_has_exactly_one_insert_per_gold_table(tmp_path):
+    text = gold.SQL_FILE.read_text(encoding="utf-8")
+
+    assert sorted(re.findall(r"INSERT INTO \{(\w+)\}", text)) == sorted(gold.GOLD)
+
+    twice = tmp_path / "twice.sql"
+    twice.write_text(text + ";\n" + text)
+    with pytest.raises(ValueError, match="exactly one INSERT"):
+        gold.load_statements(twice)
+
+
+# Python reads every brace: only table names may go between them.
+def test_the_sql_file_only_has_braces_around_table_names():
+    text = gold.SQL_FILE.read_text(encoding="utf-8")
+
+    assert set(re.findall(r"\{(\w+)\}", text)) <= set(TABLES)
+    assert not re.search(r"[{}]", re.sub(r"\{\w+\}", "", text))
 
 
 def test_the_sql_file_has_the_day_parameter_and_no_stray_percent():
