@@ -238,11 +238,11 @@ Figures come from tests run between 8 and 17 December 2026.
 - **Consequences:**
   - The same news or trend can appear in two files whose dates overlap. Raw keeps
     both; staging removes the duplicates.
-  - The news files are cut in two ways. The early ones, up to 11 December, start at
-    00:00 UTC and cover UTC days. The daily ones cover Argentine days, from 03:00 UTC
-    to 02:45 UTC of the next day. Staging assigns the Argentine day after reading all
-    the raw data, so the cut does not matter. Raw also has news of 5 November
-    (Argentine day), which staging drops.
+  - The news files are cut in two ways. The early ones, up to 11 December, and the
+    12–13 December file start at 00:00 UTC and cover UTC days. The daily ones cover
+    Argentine days, from 03:00 UTC to 02:45 UTC of the next day. Staging assigns the
+    Argentine day after reading all the raw data, so the cut does not matter. Raw
+    also has news of 5 November (Argentine day), which staging drops.
   - A file replaced by hand is not loaded again. Its rows have to be deleted first.
   - When the same trend is in two files with different values, staging keeps the
     one from the file that covers fewer days, then the one with the latest name. The

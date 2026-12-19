@@ -59,7 +59,7 @@ services:
     <<: *airflow-common
     command: api-server
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     restart: unless-stopped
     # Waits for Postgres and for airflow-init to have finished without error.
     depends_on:
