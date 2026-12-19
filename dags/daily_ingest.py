@@ -61,10 +61,13 @@ with DAG(
         bash_command=f"{PYTHON} -m trends_vs_news_ar.build_gold --day {DAY}",
     )
 
-    (
-        create_tables
-        >> [fetch_serpapi, fetch_news, fetch_trends]
-        >> stage_day
-        >> load_day
-        >> build_gold
+    # Loads every raw file not yet in Redshift, so a missed day is caught up too.
+    # stage_day reads the raw tables, so it waits for this.
+    load_raw = BashOperator(
+        task_id="load_raw",
+        bash_command=f"{PYTHON} -m trends_vs_news_ar.load_raw",
     )
+
+    fetches = [fetch_serpapi, fetch_news, fetch_trends]
+    create_tables >> fetches
+    fetches >> load_raw >> stage_day >> load_day >> build_gold

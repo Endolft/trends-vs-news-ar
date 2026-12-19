@@ -40,26 +40,38 @@ account with BigQuery access and a Redshift user that can create tables in its s
    they wait until about 01:30. In two checks the previous day was already in
    BigQuery at 00:43 (14 Dec) and at 00:27 (17 Dec).
 
-4. Clean the data and save it in `data/staging/<source>/date=YYYY-MM-DD.parquet`,
-   one file per source and day:
+4. Create the tables and load the raw files into Redshift. `data/raw/` is only where
+   the downloads land; the raw tables are what the rest of the pipeline reads. Files
+   already loaded are skipped, so it can run any number of times:
 
    ```bash
-   # One day. The DAG runs this after the downloads.
-   uv run python -m trends_vs_news_ar.transform --day 2026-12-16
+   uv run --env-file .env python -m trends_vs_news_ar.warehouse                       # create the tables
+   uv run --env-file .env python -m trends_vs_news_ar.load_raw                        # every pending file
+   uv run --env-file .env python -m trends_vs_news_ar.load_raw --before 2026-12-01    # only older files
+   uv run --env-file .env python -m trends_vs_news_ar.load_raw --only 2026-12-19.json # one file
+   ```
+
+   The date of a CSV is the end date in its name; the date of a SerpApi file is the
+   date in its name.
+
+5. Clean the raw tables and save the result in
+   `data/staging/<source>/date=YYYY-MM-DD.parquet`, one file per source and day:
+
+   ```bash
+   # One day. The DAG runs this after load_raw.
+   uv run --env-file .env python -m trends_vs_news_ar.transform --day 2026-12-16
 
    # Several days at once.
-   uv run python -m trends_vs_news_ar.transform --from 2026-12-06 --to 2026-12-16
+   uv run --env-file .env python -m trends_vs_news_ar.transform --from 2026-12-06 --to 2026-12-16
    ```
 
    It stops without writing anything if a source has no rows for one of the days, or
    if a table does not have the columns and types in `schemas.py`.
 
-5. Load the staging into the silver tables in Redshift. The silver and gold tables are
-   created if they do not exist; each day is deleted and inserted again, so it can be
-   loaded twice:
+6. Load the staging into the silver tables in Redshift. Each day is deleted and
+   inserted again, so it can be loaded twice:
 
    ```bash
-   uv run --env-file .env python -m trends_vs_news_ar.warehouse   # create the tables
    uv run --env-file .env python -m trends_vs_news_ar.load --day 2026-12-16
    uv run --env-file .env python -m trends_vs_news_ar.load --from 2026-11-06 --to 2026-12-16
    ```
@@ -67,7 +79,7 @@ account with BigQuery access and a Redshift user that can create tables in its s
    With `--day` it fails if a staging file is missing; with `--from`/`--to` it loads
    the days it finds.
 
-6. Build the gold tables from silver, in Redshift. Each day is deleted and built again:
+7. Build the gold tables from silver, in Redshift. Each day is deleted and built again:
 
    ```bash
    uv run --env-file .env python -m trends_vs_news_ar.build_gold --day 2026-12-16
@@ -95,11 +107,12 @@ In progress.
 
 ## How the data flows
 
-| Layer   | Where                                                                    | What it holds                            |
-| ------- | ------------------------------------------------------------------------ | ---------------------------------------- |
-| raw     | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded |
-| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day  |
-| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day           |
+| Layer   | Where                                                                    | What it holds                                       |
+| ------- | ------------------------------------------------------------------------ | --------------------------------------------------- |
+| landing | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded            |
+| raw     | Redshift: `raw_news`, `raw_google_trends`, `raw_serpapi`                 | The same files, unmodified; the pipeline reads them |
+| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day             |
+| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day                      |
 
 ## Run it with Docker (Airflow)
 
@@ -120,15 +133,16 @@ It runs every day at 00:00 (Argentina time) and processes the day that just ende
 Airflow has to be up at that time.
 
 ```
-create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> stage_day >> load_day >> build_gold
+create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> load_raw >> stage_day >> load_day >> build_gold
 ```
 
 | Task                         | What it does                                                  |
 | ---------------------------- | ------------------------------------------------------------- |
-| `create_tables`              | Creates the silver and gold tables if they do not exist       |
+| `create_tables`              | Creates the raw, silver and gold tables if they do not exist  |
 | `fetch_serpapi`              | Downloads the last 24 hours of trending searches              |
 | `fetch_news`, `fetch_trends` | Download that day from BigQuery (6 retries, 15 minutes apart) |
-| `stage_day`                  | Cleans the day and writes its staging files                   |
+| `load_raw`                   | Loads the raw files not yet in Redshift, as they are          |
+| `stage_day`                  | Cleans the day from the raw tables and writes its staging     |
 | `load_day`                   | Deletes that day in Redshift and inserts it again             |
 | `build_gold`                 | Builds that day in the gold tables from silver                |
 
@@ -143,6 +157,8 @@ run at a time. Every task can run twice for the same day without duplicating dat
   `fetch_serpapi` ignores the day and always downloads the last 24 hours.
 - If a run fails, fix the cause and clear the failed task in the UI. SerpApi only goes
   back 7 days (`--hours 168`); news and trends can be downloaded again at any time.
+  After a manual download, run `load_raw` before `transform`: the staging is built
+  from the raw tables, not from `data/raw/`.
 
 ## What each file does
 
@@ -152,6 +168,7 @@ run at a time. Every task can run twice for the same day without duplicating dat
 | `fetch_news.py`                    | Downloads news from GDELT in BigQuery                                     |
 | `fetch_trends_bq.py`               | Downloads the Google Trends top terms from BigQuery                       |
 | `transform.py`                     | Cleans the raw data and writes the staging files                          |
+| `load_raw.py`                      | Loads the raw files into Redshift, unmodified, once per file              |
 | `load.py`                          | Loads staging days into Redshift (delete the day, insert it again)        |
 | `warehouse.py`                     | Redshift connection, table definitions and batched inserts                |
 | `build_gold.py`                    | Builds the gold tables of a day from silver, inside Redshift              |
