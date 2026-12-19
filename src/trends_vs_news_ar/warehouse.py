@@ -1,4 +1,4 @@
-"""Redshift: connection, the silver and gold tables and batched inserts.
+"""Redshift: connection, the raw, silver and gold tables and batched inserts.
 
 Create the tables:  uv run --env-file .env python -m trends_vs_news_ar.warehouse
 
@@ -17,6 +17,25 @@ BATCH_SIZE = 1000
 # Columns of each table, in insert order. Timestamps are UTC; the day columns are the
 # Argentine day. VARCHAR lengths are in bytes: see docs/decisions.md.
 TABLES = {
+    # The raw files as they are, plus the name of the file each row came from.
+    "raw_news": {
+        "seen_at": "BIGINT",  # GDELT's YYYYMMDDHHMMSS, in UTC
+        "outlet": "VARCHAR(256)",
+        "title": "VARCHAR(4096)",
+        "url": "VARCHAR(1024)",
+        "source_file": "VARCHAR(256)",
+    },
+    "raw_google_trends": {
+        "refresh_date": "VARCHAR(32)",
+        "term": "VARCHAR(256)",
+        "mejor_puesto": "INTEGER",
+        "regiones": "INTEGER",
+        "source_file": "VARCHAR(256)",
+    },
+    "raw_serpapi": {
+        "source_file": "VARCHAR(256)",
+        "payload": "SUPER",  # the whole JSON of one download
+    },
     "silver_news": {
         "date": "DATE",
         "seen_at_utc": "TIMESTAMP",
@@ -71,6 +90,13 @@ DAY_COLUMN = {
     "gold_daily_trends": "date",
     "gold_trend_coverage": "date",
 }
+# Raw tables have no day column: they are sorted and replaced by file.
+SORT_COLUMN = {
+    **DAY_COLUMN,
+    "raw_news": "source_file",
+    "raw_google_trends": "source_file",
+    "raw_serpapi": "source_file",
+}
 
 
 def table_name(schema: str, table: str) -> sql.Identifier:
@@ -79,7 +105,7 @@ def table_name(schema: str, table: str) -> sql.Identifier:
 
 
 def create_table_sql(schema: str, table: str) -> sql.Composed:
-    """CREATE TABLE IF NOT EXISTS for one table, sorted by its day column."""
+    """CREATE TABLE IF NOT EXISTS for one table, sorted by its SORT_COLUMN."""
     columns = [
         sql.SQL("{} {}").format(sql.Identifier(name), sql.SQL(kind))
         for name, kind in TABLES[table].items()
@@ -91,7 +117,7 @@ def create_table_sql(schema: str, table: str) -> sql.Composed:
     return sql.SQL("CREATE TABLE IF NOT EXISTS {} ({}) SORTKEY ({})").format(
         table_name(schema, table),
         sql.SQL(", ").join(columns),
-        sql.Identifier(DAY_COLUMN[table]),
+        sql.Identifier(SORT_COLUMN[table]),
     )
 
 
@@ -107,6 +133,13 @@ def delete_day_sql(schema: str, table: str) -> sql.Composed:
     """DELETE of one day of a table; the day goes in as a parameter."""
     return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
         table_name(schema, table), sql.Identifier(DAY_COLUMN[table])
+    )
+
+
+def delete_file_sql(schema: str, table: str) -> sql.Composed:
+    """DELETE of the rows of one raw file; the file name goes in as a parameter."""
+    return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
+        table_name(schema, table), sql.Identifier("source_file")
     )
 
 
@@ -141,7 +174,7 @@ def safe_error(error: psycopg2.Error) -> str:
 
 
 def create_tables() -> None:
-    """Create the silver and gold tables if missing. The DAG runs it every day."""
+    """Create the raw, silver and gold tables if missing. The DAG runs it every day."""
     schema = os.environ["REDSHIFT_SCHEMA"]
     try:
         conn = connect()

@@ -54,8 +54,8 @@ account with BigQuery access and a Redshift user that can create tables in its s
    It stops without writing anything if a source has no rows for one of the days, or
    if a table does not have the columns and types in `schemas.py`.
 
-5. Load the staging into the silver tables in Redshift. The silver and gold tables are
-   created if they do not exist; each day is deleted and inserted again, so it can be
+5. Load the staging into the silver tables in Redshift. The raw, silver and gold tables
+   are created if they do not exist; each day is deleted and inserted again, so it can be
    loaded twice:
 
    ```bash
@@ -77,6 +77,17 @@ account with BigQuery access and a Redshift user that can create tables in its s
    With `--day` it fails if silver has no news or trends rows for that day; with
    `--from`/`--to` it skips those days and prints them. The SQL is in
    `sql/build_gold.sql`.
+
+7. Load the raw files, as they are, into the raw tables in Redshift. Files already
+   loaded are skipped, so it can run any number of times:
+
+   ```bash
+   uv run --env-file .env python -m trends_vs_news_ar.load_raw                       # every pending file
+   uv run --env-file .env python -m trends_vs_news_ar.load_raw --before 2026-12-01   # only older files
+   ```
+
+   The date of a CSV is the end date in its name; the date of a SerpApi file is the
+   date in its name.
 
 To run the tests and the linter, as CI does:
 
@@ -121,16 +132,18 @@ Airflow has to be up at that time.
 
 ```
 create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> stage_day >> load_day >> build_gold
+                  [fetch_serpapi, fetch_news, fetch_trends] >> load_raw
 ```
 
 | Task                         | What it does                                                  |
 | ---------------------------- | ------------------------------------------------------------- |
-| `create_tables`              | Creates the silver and gold tables if they do not exist       |
+| `create_tables`              | Creates the raw, silver and gold tables if they do not exist  |
 | `fetch_serpapi`              | Downloads the last 24 hours of trending searches              |
 | `fetch_news`, `fetch_trends` | Download that day from BigQuery (6 retries, 15 minutes apart) |
 | `stage_day`                  | Cleans the day and writes its staging files                   |
 | `load_day`                   | Deletes that day in Redshift and inserts it again             |
 | `build_gold`                 | Builds that day in the gold tables from silver                |
+| `load_raw`                   | Loads the raw files not yet in Redshift, as they are          |
 
 `catchup=False` and `max_active_runs=1`: only the latest missed run is created, one
 run at a time. Every task can run twice for the same day without duplicating data.
@@ -152,6 +165,7 @@ run at a time. Every task can run twice for the same day without duplicating dat
 | `fetch_news.py`                    | Downloads news from GDELT in BigQuery                                     |
 | `fetch_trends_bq.py`               | Downloads the Google Trends top terms from BigQuery                       |
 | `transform.py`                     | Cleans the raw data and writes the staging files                          |
+| `load_raw.py`                      | Loads the raw files into Redshift, unmodified, once per file              |
 | `load.py`                          | Loads staging days into Redshift (delete the day, insert it again)        |
 | `warehouse.py`                     | Redshift connection, table definitions and batched inserts                |
 | `build_gold.py`                    | Builds the gold tables of a day from silver, inside Redshift              |

@@ -197,7 +197,39 @@ Figures come from tests run between 8 and 17 December 2026.
     means recreating the silver tables, since `CREATE TABLE IF NOT EXISTS` does not
     change existing ones. Gold uses English names.
 
-## 8. What the data can and cannot say
+## 8. The raw layer in Redshift
+
+- **Context:** the raw files only live on one machine and a backup. The warehouse
+  should also hold the data exactly as it was received.
+- **Decision:**
+  - Three tables: `raw_news`, `raw_google_trends` and `raw_serpapi`. They hold the
+    files unmodified, plus `source_file` (the file name, never a path) and
+    `loaded_at`. Titles keep their encoding errors, dates stay as text and empty
+    fields are NULL.
+  - SerpApi goes in as one row per file, with the whole JSON in a `SUPER` column.
+  - A file is loaded if its name is not in its table yet. The tables are sorted by
+    `source_file`. A run loads every pending file in one transaction; `--before`
+    limits it to older files.
+  - In the DAG, `load_raw` runs after the downloads, next to `stage_day`.
+- **Why:**
+  - Raw files never change once written, so the name is enough to know a file is
+    loaded, and a missed day is picked up by the next run.
+  - The SerpApi JSON is nested (categories, related queries), and `SUPER` keeps it
+    whole and still lets SQL read it.
+- **Consequences:**
+  - The same news or trend can appear in two files whose dates overlap. Raw keeps
+    both; staging removes the duplicates.
+  - A file replaced by hand is not loaded again. Its rows have to be deleted first.
+- **What each layer does:**
+
+  | From → to          | Done by            | What changes                                                                                                  |
+  | ------------------ | ------------------ | ------------------------------------------------------------------------------------------------------------- |
+  | files → raw tables | `load_raw`         | Nothing. Adds `source_file` and `loaded_at`.                                                                  |
+  | raw → staging      | `transform`        | Duplicates removed, titles decoded, Argentine days, one row per day a SerpApi trend was alive, types checked. |
+  | staging → silver   | `load`             | Timestamps in UTC, `categories` as JSON text, local-time columns left out.                                    |
+  | silver → gold      | `build_gold` (SQL) | Trends with their SerpApi detail, and articles per term, outlet and day.                                      |
+
+## 9. What the data can and cannot say
 
 - Trends measure what people **search for**, not what they read.
 - News is what GDELT captured from the listed outlets, not everything published.
