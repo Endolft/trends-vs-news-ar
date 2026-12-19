@@ -88,17 +88,19 @@ def parse_args(
 
 def main(argv: list[str] | None = None) -> None:
     """Load the staging of the given days into Redshift, all or nothing."""
-    days, every_file = parse_args(argv)
+    days, must_all_exist = parse_args(argv)
     paths = {(s, d): day_path(s, d) for s in SILVER for d in days}
 
     # Everything is checked before connecting, so a missing file loads nothing.
     missing = [p for p in paths.values() if not p.exists()]
-    if every_file and missing:
+    if must_all_exist and missing:
         names = ", ".join(f"{p.parent.name}/{p.name}" for p in missing)
         raise SystemExit(f"Missing staging files: {names}. Nothing loaded.")
     found = {key: path for key, path in paths.items() if path.exists()}
     if not found:
         raise SystemExit("No staging files in that range. Nothing loaded.")
+    skipped = [str(d) for d in days if not any(day == d for _, day in found)]
+    partial = [p for p in missing if p.stem.removeprefix("date=") not in skipped]
     rows = {
         key: records(to_silver(key[0], pd.read_parquet(path)))
         for key, path in found.items()
@@ -122,6 +124,11 @@ def main(argv: list[str] | None = None) -> None:
     finally:
         conn.close()
 
+    if skipped:
+        print(f"Skipped, no staging files: {', '.join(skipped)}")
+    if partial:
+        names = ", ".join(f"{p.parent.name}/{p.name}" for p in partial)
+        print(f"Loaded without these staging files: {names}")
     for source, table in SILVER.items():
         total = sum(len(r) for (s, _), r in rows.items() if s == source)
         print(f"{table}: {total} rows")

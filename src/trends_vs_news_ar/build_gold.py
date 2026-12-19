@@ -89,7 +89,7 @@ def build_gold(conn, schema: str, days: list[date]) -> dict[str, int]:
 
 def main(argv: list[str] | None = None) -> None:
     """Build the gold tables for the given days, all or nothing."""
-    days, every_day = parse_args(argv, "Build the gold tables in Redshift.")
+    days, must_all_exist = parse_args(argv, "Build the gold tables in Redshift.")
     schema = os.environ["REDSHIFT_SCHEMA"]
     try:
         conn = connect()
@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
         with conn.cursor() as cur:
             ready = silver_days(cur, schema, days[0], days[-1])
         skipped = [str(d) for d in days if d not in ready]
-        if every_day and skipped:
+        if must_all_exist and skipped:
             raise SystemExit(
                 f"No news or trends rows in silver for {skipped[0]}. Nothing built."
             )

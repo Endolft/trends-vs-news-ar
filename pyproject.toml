@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Compares what Argentines search for on Google with what their news outlets publish"
 readme = "README.md"
 authors = [
-    { name = "Agustín Fenandez", email = "agustinrubenfernandez@gmail.com" }
+    { name = "Agustín Fernández", email = "agustinrubenfernandez@gmail.com" }
 ]
 requires-python = ">=3.12"
 dependencies = [
