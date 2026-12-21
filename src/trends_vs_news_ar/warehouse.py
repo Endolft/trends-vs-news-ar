@@ -68,7 +68,7 @@ TABLES = {
         "term": "VARCHAR(256)",
         "outlet": "VARCHAR(256)",
         "trend_rank": "INTEGER",
-        "in_serpapi": "BOOLEAN",  # empty when SerpApi has no complete data that day
+        "term_source": "VARCHAR(16)",  # 'serpapi' or 'bigquery': the term list used
         "active": "BOOLEAN",
         "search_volume": "BIGINT",
         "increase_percentage": "BIGINT",

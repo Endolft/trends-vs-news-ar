@@ -77,7 +77,7 @@ def test_the_coverage_table_has_its_columns_in_order():
         "term",
         "outlet",
         "trend_rank",
-        "in_serpapi",
+        "term_source",
         "active",
         "search_volume",
         "increase_percentage",
@@ -93,7 +93,8 @@ def test_the_coverage_table_has_its_columns_in_order():
 def test_gold_tables_have_their_types_sortkey_and_loaded_at():
     coverage = render(create_table_sql("s", "gold_trend_coverage"))
 
-    assert '"in_serpapi" BOOLEAN' in coverage
+    assert '"term_source" VARCHAR(16)' in coverage
+    assert "in_serpapi" not in coverage
     assert '"search_volume" BIGINT' in coverage
     assert '"duration_minutes" INTEGER' in coverage
     assert '"total_outlet_notes_day" INTEGER' in coverage
@@ -164,3 +165,40 @@ def test_the_outlet_table_has_its_types_and_is_built_with_the_rest():
     )
     assert "gold_outlet_daily" in gold.GOLD
     assert "gold_outlet_daily" in gold.load_statements()
+
+
+def test_serpapi_defines_the_terms_when_complete_and_bigquery_otherwise():
+    text = gold.load_statements()["gold_trend_coverage"]
+    detail = text.split("term_detail AS (")[1].split("\n),")[0]
+    serpapi, bigquery = detail.split("UNION ALL")
+
+    assert "'serpapi' AS term_source" in serpapi
+    assert "FROM serpapi_one AS s" in serpapi
+    assert "LEFT JOIN trend_ranks AS r" in serpapi
+    assert "WHERE st.complete" in serpapi
+    assert "'bigquery' AS term_source" in bigquery
+    assert "FROM trends AS t" in bigquery
+    assert "WHERE NOT st.complete" in bigquery
+    # Before complete SerpApi data, every SerpApi column is empty.
+    serpapi_columns = ["active", "search_volume", "increase_percentage", "categories"]
+    serpapi_columns += ["start_utc", "end_utc", "duration_minutes"]
+    for column in serpapi_columns:
+        assert f"NULL AS {column}" in bigquery
+    # Coverage counts matches against that same term list.
+    assert "FROM term_detail AS d\n    JOIN news AS n" in text
+
+
+def test_the_outlet_table_uses_the_term_list_of_the_coverage_table():
+    text = gold.load_statements()["gold_outlet_daily"]
+    terms = text.split("WITH terms AS (")[1].split("\n),")[0]
+
+    assert "FROM {gold_trend_coverage}" in terms
+    assert "silver_google_trends" not in text
+    assert "silver_serpapi_trends" not in text
+    # It reads the coverage rows of the day, so coverage has to be built first.
+    assert gold.GOLD.index("gold_trend_coverage") < gold.GOLD.index("gold_outlet_daily")
+
+
+def test_in_serpapi_is_gone():
+    assert "in_serpapi" not in gold.SQL_FILE.read_text(encoding="utf-8")
+    assert "in_serpapi" not in TABLES["gold_trend_coverage"]

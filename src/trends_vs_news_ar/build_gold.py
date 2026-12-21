@@ -27,9 +27,11 @@ from trends_vs_news_ar.warehouse import (
 )
 
 SQL_FILE = SQL_DIR / "build_gold.sql"
+# Built in this order: gold_outlet_daily reads the terms of the day from the coverage
+# rows just built, so both tables use the same term list.
 GOLD = ["gold_trend_coverage", "gold_outlet_daily"]
-# A day is built only if both have rows. SerpApi is optional: before 5 December
-# there is none, and the gold columns that come from it stay empty.
+# A day is built only if both have rows. SerpApi is optional: without complete
+# SerpApi data the terms come from BigQuery and the SerpApi columns stay empty.
 REQUIRED = ["silver_news", "silver_google_trends"]
 
 

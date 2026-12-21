@@ -13,8 +13,12 @@
 -- outlet with news that day. A title is about a term when it contains the whole term
 -- as separate words. The term columns (rank and the SerpApi detail) repeat on every
 -- outlet row of the term.
+--
+-- The terms of a day: all the SerpApi queries when SerpApi has complete data that
+-- day, with the BigQuery rank only when the term matches. Otherwise the BigQuery
+-- terms, with the SerpApi columns empty. term_source says which list a row is from.
 INSERT INTO {gold_trend_coverage}
-    (date, term, outlet, trend_rank, in_serpapi, active, search_volume,
+    (date, term, outlet, trend_rank, term_source, active, search_volume,
      increase_percentage, categories, start_utc, end_utc, duration_minutes,
      notes_about_term, total_outlet_notes_day)
 WITH trends AS (
@@ -29,10 +33,18 @@ WITH trends AS (
     FROM {silver_google_trends}
     WHERE refresh_date = %(day)s
 ),
+-- Two BigQuery terms can normalize to the same text. Keeping the best rank per
+-- normalized text means the join to SerpApi below never adds rows.
+trend_ranks AS (
+    SELECT norm_term, MIN(trend_rank) AS trend_rank
+    FROM trends
+    WHERE norm_term <> ''
+    GROUP BY norm_term
+),
 serpapi AS (
     SELECT
-        active, search_volume, increase_percentage, categories, start_utc, end_utc,
-        duration_minutes, query,
+        date, active, search_volume, increase_percentage, categories, start_utc,
+        end_utc, duration_minutes, query,
         TRIM(REGEXP_REPLACE(
             TRANSLATE(LOWER(query), 'áéíóúüñàâãçèêìòôõù', 'aeiouunaaaceeiooou'),
             '[^a-z0-9]+', ' '
@@ -41,7 +53,7 @@ serpapi AS (
     WHERE date = %(day)s
 ),
 -- A query can appear more than once in a day. Keeping one per normalized text
--- means the join below never adds rows.
+-- means every term appears once.
 serpapi_one AS (
     SELECT *
     FROM (
@@ -55,21 +67,22 @@ serpapi_one AS (
     )
     WHERE pick = 1
 ),
--- The SerpApi columns stay empty when SerpApi has no complete data that day: no
--- rows, or the first day in silver, which is always partial.
+-- SerpApi has complete data on a day with rows that is not the first day in silver,
+-- which is always partial.
 serpapi_status AS (
     SELECT
         COUNT(CASE WHEN date = %(day)s THEN 1 END) > 0
         AND MIN(date) < %(day)s AS complete
     FROM {silver_serpapi_trends}
 ),
--- One row per term of the day, with its SerpApi detail.
+-- One row per term of the day, from SerpApi or from BigQuery, never both.
 term_detail AS (
     SELECT
-        t.date,
-        t.term,
-        t.trend_rank,
-        CASE WHEN st.complete THEN s.norm_query IS NOT NULL END AS in_serpapi,
+        s.date,
+        s.query AS term,
+        s.norm_query AS norm_term,
+        r.trend_rank,
+        'serpapi' AS term_source,
         s.active,
         s.search_volume,
         s.increase_percentage,
@@ -77,12 +90,29 @@ term_detail AS (
         s.start_utc,
         s.end_utc,
         s.duration_minutes
+    FROM serpapi_one AS s
+    CROSS JOIN serpapi_status AS st
+    LEFT JOIN trend_ranks AS r
+        ON s.norm_query <> ''
+        AND r.norm_term = s.norm_query
+    WHERE st.complete
+    UNION ALL
+    SELECT
+        t.date,
+        t.term,
+        t.norm_term,
+        t.trend_rank,
+        'bigquery' AS term_source,
+        NULL AS active,
+        NULL AS search_volume,
+        NULL AS increase_percentage,
+        NULL AS categories,
+        NULL AS start_utc,
+        NULL AS end_utc,
+        NULL AS duration_minutes
     FROM trends AS t
     CROSS JOIN serpapi_status AS st
-    LEFT JOIN serpapi_one AS s
-        ON st.complete
-        AND t.norm_term <> ''
-        AND s.norm_query = t.norm_term
+    WHERE NOT st.complete
 ),
 -- Each title is normalized once, with a space on each side so a term at the start
 -- or the end still matches as a whole word.
@@ -102,19 +132,19 @@ outlets AS (
     GROUP BY outlet
 ),
 matches AS (
-    SELECT t.term, n.outlet, COUNT(*) AS notes
-    FROM trends AS t
+    SELECT d.term, n.outlet, COUNT(*) AS notes
+    FROM term_detail AS d
     JOIN news AS n
-        ON t.norm_term <> ''
-        AND STRPOS(n.padded_title, ' ' || t.norm_term || ' ') > 0
-    GROUP BY t.term, n.outlet
+        ON d.norm_term <> ''
+        AND STRPOS(n.padded_title, ' ' || d.norm_term || ' ') > 0
+    GROUP BY d.term, n.outlet
 )
 SELECT
     d.date,
     d.term,
     o.outlet,
     d.trend_rank,
-    d.in_serpapi,
+    d.term_source,
     d.active,
     d.search_volume,
     d.increase_percentage,
@@ -135,16 +165,19 @@ LEFT JOIN matches AS m
 -- (by url) whose title contains at least one term of the day, with the same
 -- normalization and whole-word rule as above. An article that matches two terms
 -- counts once, and an outlet with no matches gets 0.
+--
+-- The terms are read back from the coverage rows of the day, built just before in
+-- the same transaction, so both tables always use the same term list.
 INSERT INTO {gold_outlet_daily}
     (date, outlet, total_notes, notes_with_trend)
 WITH terms AS (
-    SELECT
+    SELECT DISTINCT
         TRIM(REGEXP_REPLACE(
             TRANSLATE(LOWER(term), 'áéíóúüñàâãçèêìòôõù', 'aeiouunaaaceeiooou'),
             '[^a-z0-9]+', ' '
         )) AS norm_term
-    FROM {silver_google_trends}
-    WHERE refresh_date = %(day)s
+    FROM {gold_trend_coverage}
+    WHERE date = %(day)s
 ),
 news AS (
     SELECT
