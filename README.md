@@ -79,16 +79,20 @@ account with BigQuery access and a Redshift user that can create tables in its s
    With `--day` it fails if a staging file is missing; with `--from`/`--to` it loads
    the days it finds.
 
-7. Build the gold tables from silver, in Redshift. Each day is deleted and built again:
+7. Build the gold tables `gold_trend_coverage` and `gold_outlet_daily` from silver, in
+   Redshift. Each day is deleted and built again:
 
    ```bash
    uv run --env-file .env python -m trends_vs_news_ar.build_gold --day 2026-12-16
    uv run --env-file .env python -m trends_vs_news_ar.build_gold --from 2026-11-06 --to 2026-12-16
    ```
 
-   With `--day` it fails if silver has no news or trends rows for that day; with
-   `--from`/`--to` it skips those days and prints them. The SQL is in
-   `sql/build_gold.sql`.
+   The terms of a day are the SerpApi queries when SerpApi has complete data that
+   day, with the Google rank when the term matches; before that they are the Google
+   trends terms. `term_source` (`serpapi` or `bigquery`) says which, and the two
+   periods are not directly comparable. With `--day` it fails if silver has no news
+   or trends rows for that day; with `--from`/`--to` it skips those days and prints
+   them. The SQL is in `sql/build_gold.sql`.
 
 To run the tests and the linter, as CI does:
 
@@ -120,13 +124,13 @@ Files are not days: the early history files are chunks of several days.
 
 ## How the data flows
 
-| Layer   | Where                                                                    | What it holds                                                                |
-| ------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| landing | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded                                     |
-| raw     | Redshift: `raw_news`, `raw_google_trends`, `raw_serpapi`                 | The same files, unmodified; the pipeline reads them                          |
-| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day                                      |
-| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day                                               |
-| gold    | Redshift: `gold_daily_trends`, `gold_trend_coverage`                     | Per-day trends with their SerpApi detail, and notes per term, outlet and day |
+| Layer   | Where                                                                    | What it holds                                                                                                                                                                      |
+| ------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| landing | `data/raw/` (files, not in Git)                                          | What each source returned, as downloaded                                                                                                                                           |
+| raw     | Redshift: `raw_news`, `raw_google_trends`, `raw_serpapi`                 | The same files, unmodified; the pipeline reads them                                                                                                                                |
+| staging | `data/staging/<source>/date=YYYY-MM-DD.parquet`                          | Clean data, one file per source and day                                                                                                                                            |
+| silver  | Redshift: `silver_news`, `silver_google_trends`, `silver_serpapi_trends` | The staging, loaded day by day                                                                                                                                                     |
+| gold    | Redshift: `gold_trend_coverage`, `gold_outlet_daily`                     | One row per term, outlet and day: the term's source (`term_source`) and detail, and the outlet's notes about it. One row per outlet and day: its notes, and how many match a trend |
 
 ## Run it with Docker (Airflow)
 

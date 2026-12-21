@@ -152,31 +152,53 @@ Figures come from tests run between 8 and 17 December 2026.
   tables as they were.
 - **Consequences:**
   - `CREATE TABLE IF NOT EXISTS` does not change an existing table: a new column or
-    type has to be changed by hand.
+    type has to be changed by hand. Replacing `in_serpapi` with `term_source` in
+    `gold_trend_coverage` (see 7) needs a manual `DROP TABLE` of that table before
+    `create_tables` and a rebuild of every day with `build_gold`.
   - If Redshift is down, `create_tables` fails and nothing is downloaded that day.
     Recovery is manual: `fetch_serpapi --hours 168` within 7 days, then `load_raw`
     before `transform`; news and trends can be downloaded again at any time.
 
 ## 7. The gold tables are built inside Redshift with SQL
 
-- **Context:** the comparison needs, for each day, the trends with their SerpApi
-  detail, and how much each outlet wrote about each trend. Silver is already in
-  Redshift.
+- **Context:** the comparison needs, for each day, the trends with their detail, and
+  how much each outlet wrote about each trend. Silver is already in Redshift.
 - **Decision:**
   - Two tables, built by `sql/build_gold.sql` one day at a time. Each run deletes its
-    days from both tables and builds them again, in one transaction, as in silver.
-  - `gold_daily_trends`: one row per Google trends term and day. SerpApi adds active,
-    volume, categories and times through a `LEFT JOIN` on the day and the normalized
-    text. A query can appear more than once in a day, so only one is kept per
-    normalized text before the join: highest volume first, then the latest start,
-    then the query (`ROW_NUMBER()` in the SQL; an empty volume goes last). The join
-    never adds rows, and the result is always the same.
-  - `in_serpapi` and the SerpApi columns are empty, not false, when SerpApi has no
-    complete data that day: no rows for the day, or the first day in silver, which is
-    always partial (see 5). The rule does not depend on a date written in the code.
-  - `gold_trend_coverage`: one row per term, outlet and day, including zeros. The
-    outlets of a day are those with at least one article that day, and each row has
-    the outlet's total articles that day.
+    days from both and builds them again, in one transaction, as in silver.
+  - `gold_trend_coverage` is wide. Grain: one row per term, outlet and day, including
+    zeros. The outlets are those with at least one article that day in
+    `silver_news`.
+  - The terms of a day depend on whether SerpApi has complete data that day: rows for
+    the day, and not the first day in silver, which is always partial (see 5). The
+    rule does not depend on a date written in the code.
+    - With complete SerpApi data, the terms are all the SerpApi queries of the day,
+      and `term` is the query text. BigQuery does not decide which terms enter: it
+      only gives `trend_rank` when its term has the same normalized text, and the
+      rank is empty otherwise.
+    - Without it (before 5 December, and the partial 5 December), the terms are the
+      Google trends terms of the day, with their rank, and the SerpApi columns are
+      empty.
+  - `term_source` says which list a row comes from: `serpapi` or `bigquery`.
+  - Each coverage row has the term's columns (`trend_rank`, and from SerpApi `active`,
+    `search_volume`, `increase_percentage`, `categories`, `start_utc`, `end_utc` and
+    `duration_minutes`), the articles of the outlet about the term
+    (`notes_about_term`) and the outlet's total articles that day
+    (`total_outlet_notes_day`).
+  - `gold_outlet_daily`. Grain: one row per outlet and day, for the outlets with news
+    that day. `total_notes` is the outlet's articles that day, the same number as
+    `total_outlet_notes_day` in the coverage table. `notes_with_trend` is the number
+    of distinct articles (by url) whose title contains at least one term of the day;
+    an article that matches two terms counts once, and an outlet with no matches
+    gets 0.
+  - A SerpApi query can appear more than once in a day, so only one is kept per
+    normalized text: highest volume first, then the latest start, then the query
+    (`ROW_NUMBER()` in the SQL; an empty volume goes last). The rank comes in through
+    a `LEFT JOIN` on the normalized text, keeping the best rank when two Google terms
+    normalize the same. The join never adds rows: there is one row per day, term and
+    outlet, and the result is always the same.
+  - `gold_outlet_daily` takes its terms from the coverage rows of the day, built just
+    before in the same transaction, so both tables always use the same term list.
   - A title is about a term when it contains the whole term as separate words. Both
     are normalized the same way: lowercase, accents removed (`áéíóúüñàâãçèêìòôõù`),
     and every other character turned into a space. A term that is left empty matches
@@ -187,24 +209,60 @@ Figures come from tests run between 8 and 17 December 2026.
     of date until it is built again, which is fine for a daily pipeline.
 - **Why:**
   - The data is already in Redshift, and gold only needs joins and counts.
-  - The Google trends list is the base because it has the longest history.
+  - The table is wide so the main questions need no joins: how many outlets covered
+    a term (rows with `notes_about_term` above zero), and how coverage relates to
+    the rank, volume, duration or category of the term.
+  - `gold_outlet_daily` answers which share of an outlet's articles follows the
+    trends of the day (`notes_with_trend` / `total_notes`). It cannot come from the
+    coverage table, because there an article about two terms counts twice.
+  - SerpApi defines the terms when it can because it lists many more trends per day
+    (about 140 start each day, against 21 to 36 Google terms, see 2), with volume,
+    category and duration. Taking only the Google terms threw away every SerpApi
+    trend that Google does not list.
+  - The Google trends list is still used before that because it has the longest
+    history, and it adds its rank when a term is in both.
   - The two trend sources mostly share their terms: from 6 to 11 December, 129 of
     143 Google trends terms appear in SerpApi when compared in lowercase only, and
-    130 with the full normalization. From 6 to 16 December, 245 of 275 term-days
-    (89%) were found in SerpApi; the rest keep only the BigQuery fields
-    (`in_serpapi` is false).
+    130 with the full normalization. From 6 to 16 December, 245 of 275 Google
+    term-days (89%) were found in SerpApi, so most Google terms keep a row.
   - An outlet that wrote nothing about a trend is a result. Without a row with zero,
     it could not be told apart from missing data. The total lets outlets of different
     sizes be compared.
   - Whole words keep "paro" from matching "parodia".
 - **Consequences:**
+  - The term columns (rank, volume, increase, categories, times, duration) repeat on
+    every outlet row of the term. They must not be summed across outlets: take them
+    once per term and day.
+  - An outlet only appears on a day if GDELT captured at least one of its articles
+    that day. A zero can also mean that GDELT missed the outlet's articles about the
+    term.
+  - An article about two terms counts for both in `notes_about_term`, so the sum
+    over the terms of a day can be larger than the outlet's total. Use
+    `notes_with_trend` to count articles once.
+  - The two periods use different term universes: up to 5 December the Google
+    terms, from 6 December the SerpApi ones, which are more and include smaller
+    trends. Shares and counts before and after the change are not directly
+    comparable; filter by `term_source` for a like-for-like series.
+  - From 6 December, a Google term that SerpApi does not list has no row (30 of 275
+    term-days from 6 to 16 December), and a SerpApi term that Google does not list
+    has an empty `trend_rank`.
+  - The SerpApi columns only have data from 6 December 2026. Before that day they
+    are empty.
   - Football matches are written with a hyphen in the trends ("arsenal - bournemouth"),
     while titles usually say "vs" or name one team, so they rarely match.
+  - Terms are taken as they come from SerpApi, and they are not filtered. Some are
+    ordinary words: "a" matched 1,214 articles on 6 December and "como" matched 372
+    on 9 December, because the match is by whole word in the title. This is why 6
+    December shows 38.4% of articles with a trend, far above the rest of the series
+    (11.9% to 23.0%). Other common words, such as "paso" or "casa", can also match
+    articles that are about something else. The counts of those days are too high;
+    a semantic filter, for example with a language model, would fix it and is left
+    as future work.
   - Broad terms such as "discapacidad", "chile" or "el niño" also match titles that
     are about something else, so their counts are too high. Terms written another way
     in the titles (plurals, nicknames) are missed.
   - `trend_rank` comes from `mejor_puesto`, which can tie between terms of the same
-    day, and a day can have up to 36 terms (see 2).
+    day, and a day can have up to 36 Google terms (see 2).
   - News about a trend published the next day is not counted.
   - `mejor_puesto` and `regiones` keep their Spanish names in silver: they are the
     names given in the download query, kept through raw and staging. Renaming them
@@ -265,7 +323,7 @@ Figures come from tests run between 8 and 17 December 2026.
   | files → raw tables | `load_raw`         | Empty fields become NULL; SerpApi JSON becomes `SUPER`. Adds `source_file` and `loaded_at`.                   |
   | raw → staging      | `transform`        | Duplicates removed, titles decoded, Argentine days, one row per day a SerpApi trend was alive, types checked. |
   | staging → silver   | `load`             | Timestamps in UTC, `categories` as JSON text, local-time columns left out.                                    |
-  | silver → gold      | `build_gold` (SQL) | Trends with their SerpApi detail, and articles per term, outlet and day.                                      |
+  | silver → gold      | `build_gold` (SQL) | One row per term, outlet and day with the term's SerpApi detail, and one per outlet and day.                  |
 
 ## 9. How Airflow runs the pipeline
 
