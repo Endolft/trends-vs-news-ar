@@ -24,7 +24,6 @@ def test_create_table_has_the_types_sortkey_and_loaded_at():
     assert ddl.endswith('SORTKEY ("date")')
 
 
-# loaded_at is left out, so Redshift fills it with the load time.
 def test_insert_lists_the_columns_without_loaded_at():
     query = render(insert_sql("s", "silver_google_trends"))
 

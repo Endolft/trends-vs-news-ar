@@ -35,14 +35,12 @@ RAW_FILES = {
 
 
 def file_date(path: Path) -> date:
-    """The date in the name: the end date of a CSV, the download date of a JSON."""
     if path.suffix == ".csv":  # news_2026-12-12_2026-12-13.csv
         return date.fromisoformat(path.stem.split("_")[2])
     return date.fromisoformat(path.stem[:10])  # 2026-12-12_48h.json
 
 
 def raw_files(before: date | None = None) -> dict[str, list[Path]]:
-    """The files of each raw table, by name; only those older than `before` if given."""
     return {
         table: sorted(
             path
@@ -54,7 +52,6 @@ def raw_files(before: date | None = None) -> dict[str, list[Path]]:
 
 
 def csv_rows(path: Path, table: str) -> list[tuple]:
-    """The rows as written in the file, plus its name. Empty fields become NULL."""
     columns = [c for c in TABLES[table] if c != "source_file"]
     numbers = {c for c in columns if TABLES[table][c] in ("INTEGER", "BIGINT")}
     with path.open(encoding="utf-8", newline="") as f:
@@ -73,7 +70,6 @@ def csv_rows(path: Path, table: str) -> list[tuple]:
 
 
 def serpapi_sql(schema: str) -> sql.Composed:
-    """INSERT of one SerpApi download: its name and the whole JSON, parsed to SUPER."""
     return sql.SQL("INSERT INTO {} ({}, {}) VALUES (%s, JSON_PARSE(%s))").format(
         table_name(schema, "raw_serpapi"),
         sql.Identifier("source_file"),
@@ -82,7 +78,6 @@ def serpapi_sql(schema: str) -> sql.Composed:
 
 
 def loaded_files(cur, schema: str, table: str) -> set[str]:
-    """Names of the files already in a raw table."""
     cur.execute(
         sql.SQL("SELECT DISTINCT {} FROM {}").format(
             sql.Identifier("source_file"), table_name(schema, table)
@@ -94,10 +89,7 @@ def loaded_files(cur, schema: str, table: str) -> set[str]:
 def load_raw(
     conn, schema: str, files: dict[str, list[Path]]
 ) -> dict[str, tuple[int, int, int]]:
-    """Load the files not yet in their tables, in one transaction.
-
-    Returns, per table: files loaded, files skipped and rows inserted.
-    """
+    # Per table: (files loaded, files skipped, rows inserted).
     summary = {}
     try:
         with conn.cursor() as cur:
@@ -123,7 +115,6 @@ def load_raw(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """--before and --only are optional: without them every pending file is loaded."""
     parser = argparse.ArgumentParser(description="Load the raw files into Redshift.")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument(
@@ -140,7 +131,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Load the pending raw files into Redshift, all or nothing."""
     args = parse_args(argv)
     files = raw_files(args.before)
     if args.only:

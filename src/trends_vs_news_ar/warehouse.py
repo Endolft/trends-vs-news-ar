@@ -104,12 +104,11 @@ SORT_COLUMN = {
 
 
 def table_name(schema: str, table: str) -> sql.Identifier:
-    """The quoted "schema"."table": the schema starts with a digit, so it needs quotes."""
+    # The schema starts with a digit, so it has to be quoted.
     return sql.Identifier(schema, table)
 
 
 def create_table_sql(schema: str, table: str) -> sql.Composed:
-    """CREATE TABLE IF NOT EXISTS for one table, sorted by its SORT_COLUMN."""
     columns = [
         sql.SQL("{} {}").format(sql.Identifier(name), sql.SQL(kind))
         for name, kind in TABLES[table].items()
@@ -126,7 +125,7 @@ def create_table_sql(schema: str, table: str) -> sql.Composed:
 
 
 def insert_sql(schema: str, table: str) -> sql.Composed:
-    """INSERT with the columns listed; loaded_at is left out so it takes its default."""
+    # loaded_at is left out so it takes its default.
     return sql.SQL("INSERT INTO {} ({}) VALUES %s").format(
         table_name(schema, table),
         sql.SQL(", ").join(map(sql.Identifier, TABLES[table])),
@@ -134,27 +133,17 @@ def insert_sql(schema: str, table: str) -> sql.Composed:
 
 
 def delete_day_sql(schema: str, table: str) -> sql.Composed:
-    """DELETE of one day of a table; the day goes in as a parameter."""
     return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
         table_name(schema, table), sql.Identifier(DAY_COLUMN[table])
     )
 
 
-def delete_file_sql(schema: str, table: str) -> sql.Composed:
-    """DELETE of the rows of one raw file; the file name goes in as a parameter."""
-    return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
-        table_name(schema, table), sql.Identifier("source_file")
-    )
-
-
 def batches(rows: list[tuple], size: int = BATCH_SIZE) -> Iterator[list[tuple]]:
-    """Split the rows into groups of `size`, keeping their order."""
     for i in range(0, len(rows), size):
         yield rows[i : i + size]
 
 
 def connect():
-    """Open a connection with the REDSHIFT_* variables, giving up after 10 seconds."""
     return psycopg2.connect(
         host=os.environ["REDSHIFT_HOST"],
         port=os.environ["REDSHIFT_PORT"],
@@ -166,19 +155,17 @@ def connect():
 
 
 def insert(cur, schema: str, table: str, rows: list[tuple]) -> None:
-    """Insert the rows in batches, one INSERT statement per batch."""
     query = insert_sql(schema, table)
     for batch in batches(rows):
         execute_values(cur, query, batch, page_size=len(batch))
 
 
 def safe_error(error: psycopg2.Error) -> str:
-    """Error text without the message: psycopg2 messages can name the host or schema."""
+    # Never the message: psycopg2 messages can name the host or schema.
     return f"{type(error).__name__} (code {error.pgcode or 'none'})"
 
 
 def create_tables() -> None:
-    """Create the raw, silver and gold tables if missing. The DAG runs it every day."""
     schema = os.environ["REDSHIFT_SCHEMA"]
     try:
         conn = connect()

@@ -27,7 +27,6 @@ FILE_ORDER = sql.SQL(
 
 
 def read_csv_table(cur, schema: str, table: str, types: dict[str, str]) -> pd.DataFrame:
-    """The original columns of a raw CSV table, typed as read_csv would type them."""
     cur.execute(
         sql.SQL("SELECT {} FROM {} ORDER BY {}").format(
             sql.SQL(", ").join(map(sql.Identifier, types)),
@@ -41,17 +40,15 @@ def read_csv_table(cur, schema: str, table: str, types: dict[str, str]) -> pd.Da
 
 
 def read_raw_news(cur, schema: str) -> pd.DataFrame:
-    """raw_news as pd.read_csv(dtype=NEWS_RAW) gave it; an empty title stays missing."""
     return read_csv_table(cur, schema, "raw_news", NEWS_RAW)
 
 
 def read_raw_trends(cur, schema: str) -> pd.DataFrame:
-    """raw_google_trends as pd.read_csv(dtype=TRENDS_RAW) gave it."""
     return read_csv_table(cur, schema, "raw_google_trends", TRENDS_RAW)
 
 
 def read_raw_serpapi(cur, schema: str) -> list[pd.DataFrame]:
-    """One DataFrame per SerpApi download, newest first. SUPER comes back as text."""
+    # SUPER comes back as text.
     cur.execute(
         sql.SQL("SELECT {} FROM {}").format(
             sql.Identifier("payload"), table_name(schema, "raw_serpapi")
@@ -61,7 +58,6 @@ def read_raw_serpapi(cur, schema: str) -> list[pd.DataFrame]:
 
 
 def read_raw() -> tuple[pd.DataFrame, pd.DataFrame, list[pd.DataFrame]]:
-    """News, trends and SerpApi downloads from the raw tables, in one connection."""
     schema = os.environ["REDSHIFT_SCHEMA"]
     try:
         conn = connect()

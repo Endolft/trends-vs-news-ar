@@ -36,7 +36,6 @@ class FakeResponse:
 
 
 def test_daily_and_catch_up_files_coexist(monkeypatch, tmp_path):
-    # Fixed date, so the test does not depend on the day it runs.
     monkeypatch.setattr(fetch_serpapi, "datetime", FixedDatetime)
     monkeypatch.setattr(fetch_serpapi, "RAW_DIR", tmp_path)
     monkeypatch.setattr(fetch_serpapi, "fetch_trending", lambda *args: FakeResponse())

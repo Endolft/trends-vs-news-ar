@@ -46,7 +46,6 @@ ORDER BY seen_at, url
 def date_chunks(
     start: date, end: date, days: int = CHUNK_DAYS
 ) -> list[tuple[date, date]]:
-    """Split start..end (both inclusive) into consecutive chunks of up to `days` days."""
     if days < 1:
         raise ValueError("days must be at least 1")
     chunks = []
@@ -58,7 +57,6 @@ def date_chunks(
 
 
 def chunk_path(start: date, end: date) -> Path:
-    """Return the CSV path for a chunk."""
     return RAW_DIR / f"news_{start}_{end}.csv"
 
 

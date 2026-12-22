@@ -32,22 +32,17 @@ SCHEMAS = {"news": NEWS, "trends": TRENDS, "serpapi": SERPAPI}
 
 
 def day_path(source: str, day: date) -> Path:
-    """Where the staging of one source and day lives: staging/news/date=2026-12-16.parquet."""
     return STAGING_DIR / source / f"date={day}.parquet"
 
 
 def rows_of_day(df: pd.DataFrame, source: str, day: date) -> pd.DataFrame:
-    """The rows of one day, always in the same order so the file does not change."""
     rows = df[df[DAY_COLUMN[source]] == day]
     return rows.sort_values(SORT_BY[source], ignore_index=True)
 
 
 def load_clean() -> dict[str, pd.DataFrame]:
-    """Read the raw tables and clean the three sources, all days at once.
-
-    Duplicates between files are dropped first, as the history did, so a single day
-    comes out the same as it did in the history.
-    """
+    # Duplicates between files go first, as in the history, so one day comes out
+    # the same as it did there.
     news_raw, trends_raw, downloads = read_raw()
     news = combine([news_raw], key=["url"], sort_by=["seen_at", "title"])
     trends = combine(
@@ -61,7 +56,6 @@ def load_clean() -> dict[str, pd.DataFrame]:
 
 
 def parse_args(argv: list[str] | None = None) -> list[date]:
-    """Turn --day, or --from and --to, into the list of days to build."""
     parser = argparse.ArgumentParser(description="Build the staging of some days.")
     parser.add_argument("--day", type=date.fromisoformat)
     parser.add_argument("--from", dest="first", type=date.fromisoformat)

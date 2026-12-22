@@ -13,12 +13,10 @@ from google.cloud import bigquery
 
 
 def make_client() -> bigquery.Client:
-    """Create a client for the project set in BQ_PROJECT."""
     return bigquery.Client(project=os.environ["BQ_PROJECT"])
 
 
 def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
-    """Build the query configuration with the @start and @end parameters."""
     return bigquery.QueryJobConfig(
         query_parameters=[
             bigquery.ScalarQueryParameter("start", "DATE", start),
@@ -31,14 +29,13 @@ def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
 def run_query(
     client: bigquery.Client, query: str, start: date, end: date, max_gb: int
 ) -> pd.DataFrame:
-    """Run the query; BigQuery rejects it, at no cost, if it would exceed max_gb."""
+    # Over max_gb BigQuery rejects the query, at no cost.
     config = job_config(start, end, maximum_bytes_billed=max_gb * 10**9)
     rows = client.query(query, job_config=config).result()
     return rows.to_dataframe(create_bqstorage_client=False)
 
 
 def parse_args(description: str, lag_days: int) -> argparse.Namespace:
-    """Read --start and --end; by default, end is lag_days before today in Argentina."""
     today = datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date()
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--start", type=date.fromisoformat, required=True)

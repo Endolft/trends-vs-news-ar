@@ -33,12 +33,11 @@ SILVER = {
 
 
 def utc(times: pd.Series) -> pd.Series:
-    """Redshift TIMESTAMP has no time zone, so the UTC time goes in without it."""
+    # Redshift TIMESTAMP has no time zone.
     return times.dt.tz_convert("UTC").dt.tz_localize(None)
 
 
 def to_silver(source: str, df: pd.DataFrame) -> pd.DataFrame:
-    """The staging table with the columns of its silver table. Local times are dropped."""
     if source == "news":
         df = df.assign(seen_at_utc=utc(df["seen_at_utc"]))
     elif source == "serpapi":
@@ -51,7 +50,7 @@ def to_silver(source: str, df: pd.DataFrame) -> pd.DataFrame:
 
 
 def python_value(value):
-    """psycopg2 only knows Python types: no numpy numbers, NaT or NA."""
+    # psycopg2 can't send numpy numbers, NaT or NA.
     if pd.isna(value):
         return None
     if isinstance(value, pd.Timestamp):
@@ -62,7 +61,6 @@ def python_value(value):
 
 
 def records(df: pd.DataFrame) -> list[tuple]:
-    """The rows as tuples of plain Python values, ready for execute_values."""
     return [
         tuple(python_value(v) for v in row)
         for row in df.astype(object).itertuples(index=False)
@@ -87,7 +85,6 @@ def parse_args(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Load the staging of the given days into Redshift, all or nothing."""
     days, must_all_exist = parse_args(argv)
     paths = {(s, d): day_path(s, d) for s in SILVER for d in days}
 
