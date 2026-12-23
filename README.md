@@ -160,7 +160,7 @@ create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> load_raw >> stage_
 | Task                         | What it does                                                  |
 | ---------------------------- | ------------------------------------------------------------- |
 | `create_tables`              | Creates the raw, silver and gold tables if they do not exist  |
-| `fetch_serpapi`              | Downloads the last 24 hours of trending searches              |
+| `fetch_serpapi`              | Downloads the last `serpapi_hours` hours of trending searches |
 | `fetch_news`, `fetch_trends` | Download that day from BigQuery (6 retries, 15 minutes apart) |
 | `load_raw`                   | Loads the raw files not yet in Redshift, as they are          |
 | `stage_day`                  | Cleans the day from the raw tables and writes its staging     |
@@ -175,7 +175,9 @@ run at a time. Every task can run twice for the same day without duplicating dat
 
 - To process past days, use **Backfill** in the Airflow UI (earliest day: 2026-12-06,
   the DAG's `start_date`). Choose _All runs_ to run days that already have a run again.
-  `fetch_serpapi` ignores the day and always downloads the last 24 hours.
+  `fetch_serpapi` ignores the day and always downloads the last `serpapi_hours`
+  hours: an Airflow Variable (Admin → Variables), 24 if it is not set. It accepts
+  4, 24, 48 or 168; any other value makes the task fail.
 - If a run fails, fix the cause and clear the failed task in the UI. SerpApi only goes
   back 7 days (`--hours 168`); news and trends can be downloaded again at any time.
   After a manual download, run `load_raw` before `transform`: the staging is built
@@ -195,6 +197,9 @@ uv run --env-file .env python -m trends_vs_news_ar.transform --day D
 uv run --env-file .env python -m trends_vs_news_ar.load --day D
 uv run --env-file .env python -m trends_vs_news_ar.build_gold --day D
 ```
+
+From Airflow instead, within 7 days: set the Variable `serpapi_hours` to 168 before
+the next run (or before clearing `fetch_serpapi`), and back to 24 afterwards.
 
 Download SerpApi only after the day ended: a download only assigns the days that
 ended inside its window. It is skipped if a file with today's name already exists
@@ -221,3 +226,16 @@ ended inside its window. It is skipped if a file with today's name already exist
 | `frames.py`                        | Joins rows from several files and SerpApi downloads, newest first         |
 | `dags/daily_ingest.py`             | The Airflow DAG                                                           |
 | `Dockerfile`, `docker-compose.yml` | Airflow and its database, with the project in its own virtual environment |
+
+## Extras
+
+Each extra below works in this repository and can be checked in the place listed.
+
+| Extra                  | What it is here                                                                                                                                                                                                                                                                              | Where to check it                                                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Layered ELT            | The raw data is loaded into Redshift first and transformed afterwards, layer by layer: raw tables, staging (Parquet), silver and gold. Raw to silver is done in Python (pandas) with a Parquet file in between. Silver to gold is done in SQL inside the database, so that step is pure ELT. | `docs/decisions.md` sections 8 and 10, `src/trends_vs_news_ar/load_raw.py`, `transform.py`, `load.py`, `sql/build_gold.sql` |
+| Multiple sources       | Three feeds from two services: Google Trends "trending now" from SerpApi, the Google Trends ranking from BigQuery, and Argentine news from GDELT, also read through BigQuery.                                                                                                                | `fetch_serpapi.py`, `fetch_trends_bq.py`, `fetch_news.py` in `src/trends_vs_news_ar/`                                       |
+| Data marts             | Two tables built for analysis, not for ingestion: `gold_trend_coverage` (day, term and outlet, zeros included) and `gold_outlet_daily`. Each is rebuilt per day, in one transaction, with SQL in the warehouse.                                                                              | `sql/build_gold.sql`, `src/trends_vs_news_ar/build_gold.py`                                                                 |
+| Multiple pull requests | The work went in through small pull requests into `develop`, each with its own tests, and `develop` was merged into `main` at the end.                                                                                                                                                       | [Merged pull requests](https://github.com/Endolft/trends-vs-news-ar/pulls?q=is%3Apr+is%3Amerged)                            |
+| Linting in CI          | Every push and pull request runs `ruff check`, `ruff format --check` and the test suite.                                                                                                                                                                                                     | `.github/workflows/ci.yml`, job `checks`                                                                                    |
+| Secret scanning        | Every push and pull request scans the full Git history for credentials with gitleaks.                                                                                                                                                                                                        | `.github/workflows/ci.yml`, job `secrets`                                                                                   |

@@ -337,6 +337,10 @@ Figures come from tests run between 8 and 17 December 2026.
   - `start_date` is 6 December 2026, the first day with all three sources.
   - `create_tables` runs first. If Redshift is down, nothing is downloaded that day
     (see 6).
+  - The SerpApi window comes from the Airflow Variable `serpapi_hours`, 24 if it is
+    not set. It is read when the task runs (a Jinja template), not when the DAG
+    file is parsed, so changing it needs no restart and costs no database query
+    on every parse.
   - Retries: 3, every 5 minutes, by default; 6, every 15 minutes, for `fetch_news`
     and `fetch_trends`, which wait for BigQuery (see 4).
   - The web login (`airflow` / `airflow`) is a local default, and the port is bound
