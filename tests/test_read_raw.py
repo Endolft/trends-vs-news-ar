@@ -5,7 +5,7 @@ from datetime import date
 import pandas as pd
 from helpers import NEWS_CSV, TRENDS_CSV, RawTablesConnection, download
 
-from trends_vs_news_ar import read_raw, transform
+from trends_vs_news_ar import read_raw, transform, warehouse
 from trends_vs_news_ar.schemas import NEWS_RAW, TRENDS_RAW
 
 
@@ -52,7 +52,7 @@ def test_serpapi_text_is_parsed_and_the_newest_download_comes_first():
 
 def test_load_clean_reads_the_raw_tables(monkeypatch):
     monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
-    monkeypatch.setattr(read_raw, "connect", RawTablesConnection)
+    monkeypatch.setattr(warehouse, "connect", RawTablesConnection)
 
     tables = transform.load_clean()
 

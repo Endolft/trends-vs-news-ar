@@ -58,7 +58,6 @@ def date_chunks(
 
 
 def chunk_path(start: date, end: date) -> Path:
-    """Return the CSV path for a chunk."""
     return RAW_DIR / f"news_{start}_{end}.csv"
 
 

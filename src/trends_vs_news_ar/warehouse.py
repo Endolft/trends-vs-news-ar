@@ -7,9 +7,11 @@ Host, user, password and schema never appear in the output, not even in errors.
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import psycopg2
 from psycopg2 import sql
+from psycopg2.extensions import connection
 from psycopg2.extras import execute_values
 
 BATCH_SIZE = 1000
@@ -109,7 +111,6 @@ def table_name(schema: str, table: str) -> sql.Identifier:
 
 
 def create_table_sql(schema: str, table: str) -> sql.Composed:
-    """CREATE TABLE IF NOT EXISTS for one table, sorted by its SORT_COLUMN."""
     columns = [
         sql.SQL("{} {}").format(sql.Identifier(name), sql.SQL(kind))
         for name, kind in TABLES[table].items()
@@ -134,27 +135,17 @@ def insert_sql(schema: str, table: str) -> sql.Composed:
 
 
 def delete_day_sql(schema: str, table: str) -> sql.Composed:
-    """DELETE of one day of a table; the day goes in as a parameter."""
     return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
         table_name(schema, table), sql.Identifier(DAY_COLUMN[table])
     )
 
 
-def delete_file_sql(schema: str, table: str) -> sql.Composed:
-    """DELETE of the rows of one raw file; the file name goes in as a parameter."""
-    return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
-        table_name(schema, table), sql.Identifier("source_file")
-    )
-
-
 def batches(rows: list[tuple], size: int = BATCH_SIZE) -> Iterator[list[tuple]]:
-    """Split the rows into groups of `size`, keeping their order."""
     for i in range(0, len(rows), size):
         yield rows[i : i + size]
 
 
 def connect():
-    """Open a connection with the REDSHIFT_* variables, giving up after 10 seconds."""
     return psycopg2.connect(
         host=os.environ["REDSHIFT_HOST"],
         port=os.environ["REDSHIFT_PORT"],
@@ -166,7 +157,6 @@ def connect():
 
 
 def insert(cur, schema: str, table: str, rows: list[tuple]) -> None:
-    """Insert the rows in batches, one INSERT statement per batch."""
     query = insert_sql(schema, table)
     for batch in batches(rows):
         execute_values(cur, query, batch, page_size=len(batch))
@@ -177,23 +167,29 @@ def safe_error(error: psycopg2.Error) -> str:
     return f"{type(error).__name__} (code {error.pgcode or 'none'})"
 
 
-def create_tables() -> None:
-    """Create the raw, silver and gold tables if missing. The DAG runs it every day."""
-    schema = os.environ["REDSHIFT_SCHEMA"]
+# Closing without a commit discards the transaction, so a failed run changes nothing.
+@contextmanager
+def redshift(failure: str) -> Iterator[connection]:
     try:
         conn = connect()
     except psycopg2.Error as error:
         raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
     try:
+        yield conn
+    except psycopg2.Error as error:
+        raise SystemExit(f"{failure}: {safe_error(error)}") from None
+    finally:
+        conn.close()
+
+
+def create_tables() -> None:
+    """Create the raw, silver and gold tables if missing. The DAG runs it every day."""
+    schema = os.environ["REDSHIFT_SCHEMA"]
+    with redshift("Creating tables failed") as conn:
         with conn.cursor() as cur:
             for table in TABLES:
                 cur.execute(create_table_sql(schema, table))
         conn.commit()
-    except psycopg2.Error as error:
-        conn.rollback()
-        raise SystemExit(f"Creating tables failed: {safe_error(error)}") from None
-    finally:
-        conn.close()
     print(f"Tables ready: {', '.join(TABLES)}")
 
 

@@ -79,7 +79,6 @@ def test_clean_news_drops_news_without_a_title():
     assert news.empty
 
 
-# A run a few seconds after midnight still covers the whole day that just ended.
 def test_the_daily_run_covers_only_the_day_that_just_ended():
     downloaded_at = argentine_time("2026-12-10 00:00:30")
 
@@ -93,7 +92,6 @@ def test_a_catch_up_run_covers_the_seven_previous_days():
     assert days[-1] == date(2026, 12, 13)
 
 
-# Monday 7 Dec to Wednesday 9 Dec 2026.
 def test_a_trend_counts_on_every_day_it_was_alive():
     download = make_serpapi(
         start="2026-12-07 22:00",

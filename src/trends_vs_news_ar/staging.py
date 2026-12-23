@@ -33,7 +33,6 @@ def clean_news(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def clean_trends(df: pd.DataFrame) -> pd.DataFrame:
-    """Turn refresh_date into a date."""
     return df.assign(refresh_date=pd.to_datetime(df["refresh_date"]).dt.date)
 
 

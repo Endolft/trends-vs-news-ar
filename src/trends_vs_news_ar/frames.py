@@ -9,7 +9,6 @@ from trends_vs_news_ar.staging import assign_days
 def combine(
     frames: list[pd.DataFrame], key: list[str], sort_by: list[str]
 ) -> pd.DataFrame:
-    """Concatenate the frames, drop duplicates on key and sort."""
     df = pd.concat(frames, axis=0, ignore_index=True)
     # The first row is kept: callers pass the frames in priority order. For SerpApi
     # that is the newest download first (see newest_first).

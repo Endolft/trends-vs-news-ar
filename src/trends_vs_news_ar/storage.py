@@ -14,12 +14,10 @@ def save_text(text: str, path: Path) -> None:
 
 
 def save_csv(df: pd.DataFrame, path: Path) -> None:
-    """Save a DataFrame as CSV, without the index."""
     save_text(df.to_csv(index=False), path)
 
 
 def save_parquet(df: pd.DataFrame, path: Path) -> None:
-    """Save a DataFrame as Parquet, without the index, through a temporary file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     df.to_parquet(tmp, index=False)

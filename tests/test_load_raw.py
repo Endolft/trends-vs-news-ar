@@ -6,6 +6,7 @@ import pytest
 from helpers import FakeConnection, render
 
 from trends_vs_news_ar import load_raw as raw
+from trends_vs_news_ar import warehouse
 from trends_vs_news_ar.warehouse import create_table_sql
 
 NEWS_CSV = (
@@ -154,7 +155,7 @@ def test_only_loads_just_that_file_and_it_must_be_pending(
     (raw_dir / "serpapi" / "2026-12-19.json").write_text("{}")
     conn = RawConnection(loaded={"raw_serpapi": ["2026-12-18.json"]})
     monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
-    monkeypatch.setattr(raw, "connect", lambda: conn)
+    monkeypatch.setattr(warehouse, "connect", lambda: conn)
 
     raw.main(["--only", "2026-12-19.json"])
 

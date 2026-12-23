@@ -13,15 +13,13 @@ import os
 from datetime import date, timedelta
 
 import pandas as pd
-import psycopg2
 
 from trends_vs_news_ar.transform import day_path
 from trends_vs_news_ar.warehouse import (
     TABLES,
-    connect,
     delete_day_sql,
     insert,
-    safe_error,
+    redshift,
 )
 
 # Staging source -> silver table.
@@ -33,7 +31,7 @@ SILVER = {
 
 
 def utc(times: pd.Series) -> pd.Series:
-    """Redshift TIMESTAMP has no time zone, so the UTC time goes in without it."""
+    # Redshift TIMESTAMP has no time zone.
     return times.dt.tz_convert("UTC").dt.tz_localize(None)
 
 
@@ -62,7 +60,6 @@ def python_value(value):
 
 
 def records(df: pd.DataFrame) -> list[tuple]:
-    """The rows as tuples of plain Python values, ready for execute_values."""
     return [
         tuple(python_value(v) for v in row)
         for row in df.astype(object).itertuples(index=False)
@@ -87,7 +84,6 @@ def parse_args(
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Load the staging of the given days into Redshift, all or nothing."""
     days, must_all_exist = parse_args(argv)
     paths = {(s, d): day_path(s, d) for s in SILVER for d in days}
 
@@ -107,22 +103,13 @@ def main(argv: list[str] | None = None) -> None:
     }
 
     schema = os.environ["REDSHIFT_SCHEMA"]
-    try:
-        conn = connect()
-    except psycopg2.Error as error:
-        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
-    try:
+    with redshift("Load failed, nothing changed") as conn:
         with conn.cursor() as cur:
             for (source, day), day_rows in rows.items():
                 table = SILVER[source]
                 cur.execute(delete_day_sql(schema, table), (day,))
                 insert(cur, schema, table, day_rows)
         conn.commit()
-    except psycopg2.Error as error:
-        conn.rollback()
-        raise SystemExit(f"Load failed, nothing changed: {safe_error(error)}") from None
-    finally:
-        conn.close()
 
     if skipped:
         print(f"Skipped, no staging files: {', '.join(skipped)}")

@@ -11,14 +11,14 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from google.cloud import bigquery
 
+from trends_vs_news_ar.staging import TIMEZONE
+
 
 def make_client() -> bigquery.Client:
-    """Create a client for the project set in BQ_PROJECT."""
     return bigquery.Client(project=os.environ["BQ_PROJECT"])
 
 
 def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
-    """Build the query configuration with the @start and @end parameters."""
     return bigquery.QueryJobConfig(
         query_parameters=[
             bigquery.ScalarQueryParameter("start", "DATE", start),
@@ -39,7 +39,7 @@ def run_query(
 
 def parse_args(description: str, lag_days: int) -> argparse.Namespace:
     """Read --start and --end; by default, end is lag_days before today in Argentina."""
-    today = datetime.now(ZoneInfo("America/Argentina/Buenos_Aires")).date()
+    today = datetime.now(ZoneInfo(TIMEZONE)).date()
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--start", type=date.fromisoformat, required=True)
     parser.add_argument(

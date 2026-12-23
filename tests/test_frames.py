@@ -26,7 +26,6 @@ def test_combine_drops_rows_repeated_across_files():
     assert not result.duplicated(subset=KEY).any()
 
 
-# The same term on two days, or two terms on one day, are different trends.
 def test_combine_keeps_rows_that_share_only_part_of_the_key():
     df = make_trends(
         ("2026-11-06", "duki", 1),
@@ -55,7 +54,6 @@ def download(created_at: str, volume: int, hours: int = 24) -> pd.DataFrame:
     )
 
 
-# Both downloads cover 12 Dec: the daily run and a later catch-up run.
 def test_the_newest_download_wins_for_the_same_day():
     daily = download("2026-12-13 03:00:30 UTC", 100)
     catch_up = download("2026-12-14 03:43:07 UTC", 500, hours=168)

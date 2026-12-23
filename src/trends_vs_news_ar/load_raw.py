@@ -14,15 +14,13 @@ import os
 from datetime import date
 from pathlib import Path
 
-import psycopg2
 from psycopg2 import sql
 
 from trends_vs_news_ar.paths import RAW_DIR
 from trends_vs_news_ar.warehouse import (
     TABLES,
-    connect,
     insert,
-    safe_error,
+    redshift,
     table_name,
 )
 
@@ -42,7 +40,6 @@ def file_date(path: Path) -> date:
 
 
 def raw_files(before: date | None = None) -> dict[str, list[Path]]:
-    """The files of each raw table, by name; only those older than `before` if given."""
     return {
         table: sorted(
             path
@@ -82,7 +79,6 @@ def serpapi_sql(schema: str) -> sql.Composed:
 
 
 def loaded_files(cur, schema: str, table: str) -> set[str]:
-    """Names of the files already in a raw table."""
     cur.execute(
         sql.SQL("SELECT DISTINCT {} FROM {}").format(
             sql.Identifier("source_file"), table_name(schema, table)
@@ -123,7 +119,6 @@ def load_raw(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """--before and --only are optional: without them every pending file is loaded."""
     parser = argparse.ArgumentParser(description="Load the raw files into Redshift.")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument(
@@ -140,7 +135,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Load the pending raw files into Redshift, all or nothing."""
     args = parse_args(argv)
     files = raw_files(args.before)
     if args.only:
@@ -150,18 +144,8 @@ def main(argv: list[str] | None = None) -> None:
         if not any(files.values()):
             raise SystemExit(f"{args.only} is not a raw file. Nothing loaded.")
     schema = os.environ["REDSHIFT_SCHEMA"]
-    try:
-        conn = connect()
-    except psycopg2.Error as error:
-        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
-    try:
+    with redshift("Raw load failed, nothing changed") as conn:
         summary = load_raw(conn, schema, files)
-    except psycopg2.Error as error:
-        raise SystemExit(
-            f"Raw load failed, nothing changed: {safe_error(error)}"
-        ) from None
-    finally:
-        conn.close()
 
     # An already loaded file is skipped, so nothing was written.
     if args.only and any(skipped for _, skipped, _ in summary.values()):

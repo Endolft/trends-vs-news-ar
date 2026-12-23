@@ -1,5 +1,3 @@
-"""Tests for the missing-days check. BigQuery is replaced, so no query is run."""
-
 from datetime import date
 
 import pandas as pd
