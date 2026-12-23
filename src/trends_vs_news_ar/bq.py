@@ -5,19 +5,22 @@ Every query takes the parameters @start and @end, both inclusive.
 
 import argparse
 import os
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from google.cloud import bigquery
 
+from trends_vs_news_ar.staging import TIMEZONE
+
 
 def make_client() -> bigquery.Client:
-    """Create a client for the project set in BQ_PROJECT."""
+    """Create a BigQuery client for the project in BQ_PROJECT."""
     return bigquery.Client(project=os.environ["BQ_PROJECT"])
 
 
 def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
-    """Build the query configuration with the @start and @end parameters."""
+    """Build a query configuration with the @start and @end parameters."""
     return bigquery.QueryJobConfig(
         query_parameters=[
             bigquery.ScalarQueryParameter("start", "DATE", start),
@@ -37,8 +40,8 @@ def run_query(
 
 
 def parse_args(description: str, lag_days: int) -> argparse.Namespace:
-    """Read --start and --end; by default, end is lag_days before today (UTC)."""
-    today = datetime.now(UTC).date()
+    """Read --start and --end; by default, end is lag_days before today in Argentina."""
+    today = datetime.now(ZoneInfo(TIMEZONE)).date()
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--start", type=date.fromisoformat, required=True)
     parser.add_argument(
@@ -49,5 +52,5 @@ def parse_args(description: str, lag_days: int) -> argparse.Namespace:
         parser.error("--start must not be after --end")
     # An unfinished day would be saved incomplete and then skipped forever.
     if args.end >= today:
-        parser.error("--end must be before today (UTC)")
+        parser.error("--end must be before today")
     return args

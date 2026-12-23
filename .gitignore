@@ -9,11 +9,14 @@ wheels/
 # Virtual environments
 .venv
 
-# secretos
+# Secrets
 .env
 
-# datos
+# Data
 data/
 
 # Ruff
 .ruff_cache/
+
+# Airflow
+logs/

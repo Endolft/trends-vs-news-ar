@@ -12,8 +12,8 @@ from trends_vs_news_ar.paths import RAW_DIR
 from trends_vs_news_ar.storage import save_csv
 
 MAX_GB = 20
-# Google may publish a day late, so by default the range ends a few days ago.
-LAG_DAYS = 3
+# The previous day was already in BigQuery at 00:43 (14 Dec), so the default is yesterday.
+LAG_DAYS = 1
 
 # The table repeats each term once per region and week, so it is grouped by day.
 QUERY = """
@@ -38,6 +38,7 @@ def missing_days(df: pd.DataFrame, start: date, end: date) -> list[date]:
 
 
 def main() -> None:
+    """Download the top terms of the range, saving nothing if a day is missing."""
     args = parse_args("Download Google Trends top terms.", lag_days=LAG_DAYS)
     path = RAW_DIR / f"trends_{args.start}_{args.end}.csv"
     if path.exists():
