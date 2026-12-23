@@ -48,7 +48,7 @@ def load_statements(path: Path = SQL_FILE) -> dict[str, str]:
 
 
 def statement_sql(text: str, schema: str) -> sql.Composed:
-    """The statement with every {table} replaced by its quoted "schema"."table"."""
+    """Replace every {table} in the statement with its quoted "schema"."table"."""
     return sql.SQL(text).format(**{t: table_name(schema, t) for t in TABLES})
 
 

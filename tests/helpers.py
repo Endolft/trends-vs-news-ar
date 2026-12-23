@@ -72,7 +72,7 @@ TRENDS_CSV = "refresh_date,term,mejor_puesto,regiones\n2026-12-09,duki,1,24\n"
 
 
 def download(created_at: str, volume: int) -> dict:
-    """A SerpApi response with one trend of 9 Dec 2026, 12:00 to 14:00 in Argentina."""
+    """Return a SerpApi response with one trend, 9 Dec 2026, 12:00 to 14:00 local."""
     return {
         "search_metadata": {"status": "Success", "created_at": created_at},
         "search_parameters": {"hours": 24},
@@ -91,7 +91,7 @@ def download(created_at: str, volume: int) -> dict:
 
 
 def csv_rows(text: str) -> list[tuple]:
-    """The rows Redshift returns for a CSV loaded by load_raw: empty fields are None."""
+    """Return the rows of a CSV as Redshift gives them after load_raw (empty is None)."""
     lines = text.strip().split("\n")[1:]
     return [
         tuple(

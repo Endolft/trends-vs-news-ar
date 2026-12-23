@@ -18,7 +18,7 @@ def combine(
 
 
 def serpapi_frame(data: SerpApiResponse) -> pd.DataFrame:
-    """The trends of one SerpApi download, with when it was made and its window."""
+    """Return the trends of one SerpApi download, with its time and window."""
     df = pd.DataFrame(data["trending_searches"])
     df["downloaded_at"] = pd.Timestamp(data["search_metadata"]["created_at"])
     df["hours"] = data["search_parameters"]["hours"]

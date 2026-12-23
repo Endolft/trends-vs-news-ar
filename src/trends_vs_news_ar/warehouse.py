@@ -106,7 +106,7 @@ SORT_COLUMN = {
 
 
 def table_name(schema: str, table: str) -> sql.Identifier:
-    """The quoted "schema"."table": the schema starts with a digit, so it needs quotes."""
+    """Quote "schema"."table": the schema starts with a digit, so it needs quotes."""
     return sql.Identifier(schema, table)
 
 

@@ -26,7 +26,7 @@ FILE_ORDER = sql.SQL(
 
 
 def read_csv_table(cur, schema: str, table: str, types: dict[str, str]) -> pd.DataFrame:
-    """The original columns of a raw CSV table, typed as read_csv would type them."""
+    """Read the original columns of a raw CSV table, typed as read_csv would."""
     cur.execute(
         sql.SQL("SELECT {} FROM {} ORDER BY {}").format(
             sql.SQL(", ").join(map(sql.Identifier, types)),

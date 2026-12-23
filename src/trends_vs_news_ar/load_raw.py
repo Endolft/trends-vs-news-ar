@@ -33,7 +33,7 @@ RAW_FILES = {
 
 
 def file_date(path: Path) -> date:
-    """The date in the name: the end date of a CSV, the download date of a JSON."""
+    """Return the date in the name: a CSV's end date, a JSON's download date."""
     if path.suffix == ".csv":  # news_2026-12-12_2026-12-13.csv
         return date.fromisoformat(path.stem.split("_")[2])
     return date.fromisoformat(path.stem[:10])  # 2026-12-12_48h.json
@@ -51,7 +51,7 @@ def raw_files(before: date | None = None) -> dict[str, list[Path]]:
 
 
 def csv_rows(path: Path, table: str) -> list[tuple]:
-    """The rows as written in the file, plus its name. Empty fields become NULL."""
+    """Return the rows as written, plus the file name. Empty fields become NULL."""
     columns = [c for c in TABLES[table] if c != "source_file"]
     numbers = {c for c in columns if TABLES[table][c] in ("INTEGER", "BIGINT")}
     with path.open(encoding="utf-8", newline="") as f:

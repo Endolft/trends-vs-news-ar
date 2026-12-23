@@ -36,7 +36,7 @@ def utc(times: pd.Series) -> pd.Series:
 
 
 def to_silver(source: str, df: pd.DataFrame) -> pd.DataFrame:
-    """The staging table with the columns of its silver table. Local times are dropped."""
+    """Keep the columns of the silver table; local times are dropped."""
     if source == "news":
         df = df.assign(seen_at_utc=utc(df["seen_at_utc"]))
     elif source == "serpapi":
@@ -69,7 +69,7 @@ def records(df: pd.DataFrame) -> list[tuple]:
 def parse_args(
     argv: list[str] | None = None, description: str = "Load staging days into Redshift."
 ) -> tuple[list[date], bool]:
-    """The days to process, and whether all of them must be there (only with --day)."""
+    """Return the days to process and whether all must exist (only with --day)."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--day", type=date.fromisoformat)
     parser.add_argument("--from", dest="first", type=date.fromisoformat)
