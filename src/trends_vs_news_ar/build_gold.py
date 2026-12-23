@@ -20,9 +20,8 @@ from trends_vs_news_ar.paths import SQL_DIR
 from trends_vs_news_ar.warehouse import (
     DAY_COLUMN,
     TABLES,
-    connect,
     delete_day_sql,
-    safe_error,
+    redshift,
     table_name,
 )
 
@@ -87,11 +86,7 @@ def build_gold(conn, schema: str, days: list[date]) -> dict[str, int]:
 def main(argv: list[str] | None = None) -> None:
     days, must_all_exist = parse_args(argv, "Build the gold tables in Redshift.")
     schema = os.environ["REDSHIFT_SCHEMA"]
-    try:
-        conn = connect()
-    except psycopg2.Error as error:
-        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
-    try:
+    with redshift("Build failed, nothing changed") as conn:
         with conn.cursor() as cur:
             ready = silver_days(cur, schema, days[0], days[-1])
         skipped = [str(d) for d in days if d not in ready]
@@ -103,12 +98,6 @@ def main(argv: list[str] | None = None) -> None:
         if not todo:
             raise SystemExit("No days with silver rows in that range. Nothing built.")
         rows = build_gold(conn, schema, todo)
-    except psycopg2.Error as error:
-        raise SystemExit(
-            f"Build failed, nothing changed: {safe_error(error)}"
-        ) from None
-    finally:
-        conn.close()
 
     if skipped:
         print(f"Skipped, no news or trends rows in silver: {', '.join(skipped)}")

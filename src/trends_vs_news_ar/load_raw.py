@@ -14,15 +14,13 @@ import os
 from datetime import date
 from pathlib import Path
 
-import psycopg2
 from psycopg2 import sql
 
 from trends_vs_news_ar.paths import RAW_DIR
 from trends_vs_news_ar.warehouse import (
     TABLES,
-    connect,
     insert,
-    safe_error,
+    redshift,
     table_name,
 )
 
@@ -140,18 +138,8 @@ def main(argv: list[str] | None = None) -> None:
         if not any(files.values()):
             raise SystemExit(f"{args.only} is not a raw file. Nothing loaded.")
     schema = os.environ["REDSHIFT_SCHEMA"]
-    try:
-        conn = connect()
-    except psycopg2.Error as error:
-        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
-    try:
+    with redshift("Raw load failed, nothing changed") as conn:
         summary = load_raw(conn, schema, files)
-    except psycopg2.Error as error:
-        raise SystemExit(
-            f"Raw load failed, nothing changed: {safe_error(error)}"
-        ) from None
-    finally:
-        conn.close()
 
     # An already loaded file is skipped, so nothing was written.
     if args.only and any(skipped for _, skipped, _ in summary.values()):

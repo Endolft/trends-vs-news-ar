@@ -9,6 +9,8 @@ from typing import NotRequired, TypedDict
 
 import pandas as pd
 
+from trends_vs_news_ar.staging import TIMEZONE
+
 # --- SerpApi JSON (data/raw/serpapi) ---
 
 
@@ -46,7 +48,7 @@ class SerpApiResponse(TypedDict):
     trending_searches: list[TrendingSearch]
 
 
-LOCAL_TIME = "datetime64[us, America/Argentina/Buenos_Aires]"
+LOCAL_TIME = f"datetime64[us, {TIMEZONE}]"
 UTC_TIME = "datetime64[us, UTC]"
 # Days without a time are Python dates, which pandas stores as "object". check() only
 # sees "object", so it would not notice a text in its place.

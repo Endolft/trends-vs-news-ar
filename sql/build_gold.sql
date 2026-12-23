@@ -1,5 +1,4 @@
--- Gold tables for one Argentine day, built from silver. Run by build_gold.py, which
--- deletes the day first and runs every statement in one transaction.
+-- Gold tables for one Argentine day, built from silver by build_gold.py.
 --
 -- Table names between braces become the quoted "schema"."table", and the day goes in
 -- as a parameter. Python reads every brace and psycopg2 every percent sign, so
@@ -9,14 +8,11 @@
 -- every run of characters other than a-z and 0-9 turned into one space.
 
 
--- One row per term, outlet and day, with zeros: every term of the day against every
--- outlet with news that day. A title is about a term when it contains the whole term
--- as separate words. The term columns (rank and the SerpApi detail) repeat on every
--- outlet row of the term.
+-- One row per term, outlet and day, zeros included. A title is about a term when it
+-- contains the whole term as separate words.
 --
--- The terms of a day: all the SerpApi queries when SerpApi has complete data that
--- day, with the BigQuery rank only when the term matches. Otherwise the BigQuery
--- terms, with the SerpApi columns empty. term_source says which list a row is from.
+-- Terms: the SerpApi queries when SerpApi has the whole day, with the BigQuery rank
+-- when it matches; otherwise the BigQuery terms. term_source says which.
 INSERT INTO {gold_trend_coverage}
     (date, term, outlet, trend_rank, term_source, active, search_volume,
      increase_percentage, categories, start_utc, end_utc, duration_minutes,
@@ -52,8 +48,7 @@ serpapi AS (
     FROM {silver_serpapi_trends}
     WHERE date = %(day)s
 ),
--- A query can appear more than once in a day. Keeping one per normalized text
--- means every term appears once.
+-- A query can appear more than once in a day: keep one per normalized text.
 serpapi_one AS (
     SELECT *
     FROM (
@@ -114,8 +109,7 @@ term_detail AS (
     CROSS JOIN serpapi_status AS st
     WHERE NOT st.complete
 ),
--- Each title is normalized once, with a space on each side so a term at the start
--- or the end still matches as a whole word.
+-- Padded with spaces so a term at the start or end still matches as a whole word.
 news AS (
     SELECT
         outlet,
@@ -161,13 +155,10 @@ LEFT JOIN matches AS m
     AND m.outlet = o.outlet;
 
 
--- One row per outlet with news that day. notes_with_trend counts the articles
--- (by url) whose title contains at least one term of the day, with the same
--- normalization and whole-word rule as above. An article that matches two terms
--- counts once, and an outlet with no matches gets 0.
+-- One row per outlet with news that day. notes_with_trend counts the articles (by
+-- url) that match at least one term, each article once.
 --
--- The terms are read back from the coverage rows of the day, built just before in
--- the same transaction, so both tables always use the same term list.
+-- The terms come from the coverage rows just built, so both tables use the same list.
 INSERT INTO {gold_outlet_daily}
     (date, outlet, total_notes, notes_with_trend)
 WITH terms AS (
@@ -191,7 +182,6 @@ news AS (
     FROM {silver_news}
     WHERE date = %(day)s
 ),
--- DISTINCT keeps an article that matches several terms to a single row.
 matched AS (
     SELECT DISTINCT n.outlet, n.url
     FROM news AS n

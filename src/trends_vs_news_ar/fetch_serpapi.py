@@ -15,10 +15,10 @@ from zoneinfo import ZoneInfo
 import requests
 
 from trends_vs_news_ar.paths import RAW_DIR
+from trends_vs_news_ar.staging import TIMEZONE
 from trends_vs_news_ar.storage import save_text
 
 URL = "https://serpapi.com/search.json"
-TIMEZONE = ZoneInfo("America/Argentina/Buenos_Aires")
 # Time windows SerpApi accepts, counted back from the request. The daily run uses 24;
 # 168 (7 days) is for catching up after missed runs.
 HOURS_OPTIONS = (4, 24, 48, 168)
@@ -52,7 +52,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    run_date = datetime.now(TIMEZONE).date()
+    run_date = datetime.now(ZoneInfo(TIMEZONE)).date()
     # The daily run (24 hours) keeps the plain name, so a catch-up run the same day
     # gets its own file instead of being skipped.
     suffix = "" if args.hours == 24 else f"_{args.hours}h"

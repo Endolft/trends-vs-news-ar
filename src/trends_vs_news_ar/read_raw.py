@@ -8,12 +8,11 @@ import json
 import os
 
 import pandas as pd
-import psycopg2
 from psycopg2 import sql
 
 from trends_vs_news_ar.frames import newest_first, serpapi_frame
 from trends_vs_news_ar.schemas import NEWS_RAW, TRENDS_RAW, check
-from trends_vs_news_ar.warehouse import connect, safe_error, table_name
+from trends_vs_news_ar.warehouse import redshift, table_name
 
 # When the same row is in two files, combine() keeps the first one. Files that cover
 # fewer days come first, then by name, newest first. trends_2026-12-12_2026-12-12.csv
@@ -59,20 +58,9 @@ def read_raw_serpapi(cur, schema: str) -> list[pd.DataFrame]:
 
 def read_raw() -> tuple[pd.DataFrame, pd.DataFrame, list[pd.DataFrame]]:
     schema = os.environ["REDSHIFT_SCHEMA"]
-    try:
-        conn = connect()
-    except psycopg2.Error as error:
-        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
-    try:
-        with conn.cursor() as cur:
-            return (
-                read_raw_news(cur, schema),
-                read_raw_trends(cur, schema),
-                read_raw_serpapi(cur, schema),
-            )
-    except psycopg2.Error as error:
-        raise SystemExit(
-            f"Reading the raw tables failed: {safe_error(error)}"
-        ) from None
-    finally:
-        conn.close()
+    with redshift("Reading the raw tables failed") as conn, conn.cursor() as cur:
+        return (
+            read_raw_news(cur, schema),
+            read_raw_trends(cur, schema),
+            read_raw_serpapi(cur, schema),
+        )

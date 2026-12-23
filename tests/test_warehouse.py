@@ -1,5 +1,8 @@
-from helpers import render
+import psycopg2
+import pytest
+from helpers import FakeConnection, render
 
+from trends_vs_news_ar import warehouse
 from trends_vs_news_ar.warehouse import (
     batches,
     create_table_sql,
@@ -46,3 +49,15 @@ def test_batches_keep_every_row_in_order():
 
     assert [len(part) for part in parts] == [1000, 1000, 500]
     assert [row for part in parts for row in part] == rows
+
+
+# psycopg2 messages can name the host or schema, so only the error type is shown.
+def test_redshift_errors_exit_without_the_message_and_close(monkeypatch):
+    conn = FakeConnection()
+    monkeypatch.setattr(warehouse, "connect", lambda: conn)
+
+    with pytest.raises(SystemExit) as exit_info, warehouse.redshift("Load failed"):
+        raise psycopg2.Error("secret-host")
+
+    assert str(exit_info.value) == "Load failed: Error (code none)"
+    assert conn.closed

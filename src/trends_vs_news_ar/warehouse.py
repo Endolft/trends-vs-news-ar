@@ -7,9 +7,11 @@ Host, user, password and schema never appear in the output, not even in errors.
 
 import os
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import psycopg2
 from psycopg2 import sql
+from psycopg2.extensions import connection
 from psycopg2.extras import execute_values
 
 BATCH_SIZE = 1000
@@ -165,22 +167,28 @@ def safe_error(error: psycopg2.Error) -> str:
     return f"{type(error).__name__} (code {error.pgcode or 'none'})"
 
 
-def create_tables() -> None:
-    schema = os.environ["REDSHIFT_SCHEMA"]
+# Closing without a commit discards the transaction, so a failed run changes nothing.
+@contextmanager
+def redshift(failure: str) -> Iterator[connection]:
     try:
         conn = connect()
     except psycopg2.Error as error:
         raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
     try:
+        yield conn
+    except psycopg2.Error as error:
+        raise SystemExit(f"{failure}: {safe_error(error)}") from None
+    finally:
+        conn.close()
+
+
+def create_tables() -> None:
+    schema = os.environ["REDSHIFT_SCHEMA"]
+    with redshift("Creating tables failed") as conn:
         with conn.cursor() as cur:
             for table in TABLES:
                 cur.execute(create_table_sql(schema, table))
         conn.commit()
-    except psycopg2.Error as error:
-        conn.rollback()
-        raise SystemExit(f"Creating tables failed: {safe_error(error)}") from None
-    finally:
-        conn.close()
     print(f"Tables ready: {', '.join(TABLES)}")
 
 

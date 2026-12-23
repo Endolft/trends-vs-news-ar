@@ -1,7 +1,7 @@
 import pytest
 from helpers import RawTablesConnection
 
-from trends_vs_news_ar import read_raw, transform
+from trends_vs_news_ar import transform, warehouse
 
 
 # The raw tables hold one news item, one trend and one SerpApi download of 9 Dec 2026.
@@ -9,7 +9,7 @@ from trends_vs_news_ar import read_raw, transform
 def folders(monkeypatch, tmp_path):
     staging = tmp_path / "staging"
     monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
-    monkeypatch.setattr(read_raw, "connect", RawTablesConnection)
+    monkeypatch.setattr(warehouse, "connect", RawTablesConnection)
     monkeypatch.setattr(transform, "STAGING_DIR", staging)
     return staging
 

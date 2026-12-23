@@ -48,6 +48,7 @@ class FakeConnection:
         self.executed = []
         self.commits = 0
         self.rollbacks = 0
+        self.closed = False
 
     def cursor(self):
         return FakeCursor(self)
@@ -59,7 +60,7 @@ class FakeConnection:
         self.rollbacks += 1
 
     def close(self):
-        pass
+        self.closed = True
 
 
 NEWS_CSV = (

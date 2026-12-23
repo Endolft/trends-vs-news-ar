@@ -13,15 +13,13 @@ import os
 from datetime import date, timedelta
 
 import pandas as pd
-import psycopg2
 
 from trends_vs_news_ar.transform import day_path
 from trends_vs_news_ar.warehouse import (
     TABLES,
-    connect,
     delete_day_sql,
     insert,
-    safe_error,
+    redshift,
 )
 
 # Staging source -> silver table.
@@ -104,22 +102,13 @@ def main(argv: list[str] | None = None) -> None:
     }
 
     schema = os.environ["REDSHIFT_SCHEMA"]
-    try:
-        conn = connect()
-    except psycopg2.Error as error:
-        raise SystemExit(f"Redshift connection failed: {safe_error(error)}") from None
-    try:
+    with redshift("Load failed, nothing changed") as conn:
         with conn.cursor() as cur:
             for (source, day), day_rows in rows.items():
                 table = SILVER[source]
                 cur.execute(delete_day_sql(schema, table), (day,))
                 insert(cur, schema, table, day_rows)
         conn.commit()
-    except psycopg2.Error as error:
-        conn.rollback()
-        raise SystemExit(f"Load failed, nothing changed: {safe_error(error)}") from None
-    finally:
-        conn.close()
 
     if skipped:
         print(f"Skipped, no staging files: {', '.join(skipped)}")

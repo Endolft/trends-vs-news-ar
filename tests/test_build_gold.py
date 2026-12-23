@@ -6,6 +6,7 @@ import pytest
 from helpers import FakeConnection, render
 
 from trends_vs_news_ar import build_gold as gold
+from trends_vs_news_ar import warehouse
 from trends_vs_news_ar.warehouse import TABLES, create_table_sql
 
 DAY = date(2026, 12, 10)
@@ -47,7 +48,7 @@ def test_an_error_rolls_back_and_commits_nothing():
 def test_a_day_without_silver_rows_builds_nothing(monkeypatch):
     conn = FakeConnection(silver_days=[])
     monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
-    monkeypatch.setattr(gold, "connect", lambda: conn)
+    monkeypatch.setattr(warehouse, "connect", lambda: conn)
 
     with pytest.raises(SystemExit, match="2026-12-10. Nothing built"):
         gold.main(["--day", "2026-12-10"])
@@ -59,7 +60,7 @@ def test_a_day_without_silver_rows_builds_nothing(monkeypatch):
 def test_a_range_skips_the_days_without_silver_rows(monkeypatch, capsys):
     conn = FakeConnection(silver_days=[date(2026, 12, 11)])
     monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
-    monkeypatch.setattr(gold, "connect", lambda: conn)
+    monkeypatch.setattr(warehouse, "connect", lambda: conn)
 
     gold.main(["--from", "2026-12-10", "--to", "2026-12-11"])
 
@@ -129,7 +130,6 @@ def test_the_sql_file_has_the_day_parameter_and_no_stray_percent():
     for table, text in statements.items():
         assert "%(day)s" in text
         assert "%" not in text.replace("%(day)s", "")
-        # The columns of each INSERT are those of its table, in the same order.
         columns = text.split("INSERT INTO {" + table + "}")[1].split(")")[0]
         assert [c.strip(" (\n") for c in columns.split(",")] == list(TABLES[table])
 
@@ -179,12 +179,10 @@ def test_serpapi_defines_the_terms_when_complete_and_bigquery_otherwise():
     assert "'bigquery' AS term_source" in bigquery
     assert "FROM trends AS t" in bigquery
     assert "WHERE NOT st.complete" in bigquery
-    # Before complete SerpApi data, every SerpApi column is empty.
     serpapi_columns = ["active", "search_volume", "increase_percentage", "categories"]
     serpapi_columns += ["start_utc", "end_utc", "duration_minutes"]
     for column in serpapi_columns:
         assert f"NULL AS {column}" in bigquery
-    # Coverage counts matches against that same term list.
     assert "FROM term_detail AS d\n    JOIN news AS n" in text
 
 

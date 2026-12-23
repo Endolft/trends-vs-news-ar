@@ -4,7 +4,7 @@ import pytest
 from helpers import FakeConnection
 from test_staging import make_serpapi
 
-from trends_vs_news_ar import load, transform
+from trends_vs_news_ar import load, transform, warehouse
 from trends_vs_news_ar.load import records, to_silver
 from trends_vs_news_ar.staging import assign_days, clean_serpapi
 from trends_vs_news_ar.warehouse import TABLES
@@ -42,10 +42,9 @@ def test_records_only_hold_python_types():
     assert all(type(value) in allowed for value in row)
 
 
-# The check happens before connecting, so no credentials are needed here.
 def test_a_missing_day_fails_before_connecting(monkeypatch, tmp_path):
     monkeypatch.setattr(transform, "STAGING_DIR", tmp_path)
-    monkeypatch.setattr(load, "connect", lambda: pytest.fail("should not connect"))
+    monkeypatch.setattr(warehouse, "connect", lambda: pytest.fail("should not connect"))
 
     with pytest.raises(SystemExit, match="Missing staging files"):
         load.main(["--day", "2026-12-16"])
@@ -83,7 +82,7 @@ def test_a_range_prints_the_days_without_staging_files(monkeypatch, tmp_path, ca
     monkeypatch.setattr(load, "to_silver", lambda source, df: None)
     monkeypatch.setattr(load, "records", lambda df: [("row",)])
     monkeypatch.setattr(load, "insert", lambda cur, schema, table, rows: None)
-    monkeypatch.setattr(load, "connect", FakeConnection)
+    monkeypatch.setattr(warehouse, "connect", FakeConnection)
     monkeypatch.setenv("REDSHIFT_SCHEMA", "s")
 
     load.main(["--from", "2026-12-15", "--to", "2026-12-16"])
