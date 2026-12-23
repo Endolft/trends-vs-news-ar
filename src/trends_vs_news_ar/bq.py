@@ -31,13 +31,14 @@ def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
 def run_query(
     client: bigquery.Client, query: str, start: date, end: date, max_gb: int
 ) -> pd.DataFrame:
-    # Over max_gb BigQuery rejects the query, at no cost.
+    """Run the query; BigQuery rejects it, at no cost, if it would exceed max_gb."""
     config = job_config(start, end, maximum_bytes_billed=max_gb * 10**9)
     rows = client.query(query, job_config=config).result()
     return rows.to_dataframe(create_bqstorage_client=False)
 
 
 def parse_args(description: str, lag_days: int) -> argparse.Namespace:
+    """Read --start and --end; by default, end is lag_days before today in Argentina."""
     today = datetime.now(ZoneInfo(TIMEZONE)).date()
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--start", type=date.fromisoformat, required=True)

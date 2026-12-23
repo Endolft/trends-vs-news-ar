@@ -48,10 +48,12 @@ def load_statements(path: Path = SQL_FILE) -> dict[str, str]:
 
 
 def statement_sql(text: str, schema: str) -> sql.Composed:
+    """The statement with every {table} replaced by its quoted "schema"."table"."""
     return sql.SQL(text).format(**{t: table_name(schema, t) for t in TABLES})
 
 
 def silver_days(cur, schema: str, first: date, last: date) -> set[date]:
+    """Days between first and last with rows in every required silver table."""
     ready = None
     for table in REQUIRED:
         column = sql.Identifier(DAY_COLUMN[table])
@@ -67,6 +69,10 @@ def silver_days(cur, schema: str, first: date, last: date) -> set[date]:
 
 
 def build_gold(conn, schema: str, days: list[date]) -> dict[str, int]:
+    """Delete and rebuild the days in every gold table, in one transaction.
+
+    Returns the rows inserted per table. On an error nothing is kept.
+    """
     statements = {t: statement_sql(s, schema) for t, s in load_statements().items()}
     rows = dict.fromkeys(GOLD, 0)
     try:

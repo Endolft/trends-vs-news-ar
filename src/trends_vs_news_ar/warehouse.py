@@ -106,7 +106,7 @@ SORT_COLUMN = {
 
 
 def table_name(schema: str, table: str) -> sql.Identifier:
-    # The schema starts with a digit, so it has to be quoted.
+    """The quoted "schema"."table": the schema starts with a digit, so it needs quotes."""
     return sql.Identifier(schema, table)
 
 
@@ -127,7 +127,7 @@ def create_table_sql(schema: str, table: str) -> sql.Composed:
 
 
 def insert_sql(schema: str, table: str) -> sql.Composed:
-    # loaded_at is left out so it takes its default.
+    """INSERT with the columns listed; loaded_at is left out so it takes its default."""
     return sql.SQL("INSERT INTO {} ({}) VALUES %s").format(
         table_name(schema, table),
         sql.SQL(", ").join(map(sql.Identifier, TABLES[table])),
@@ -163,7 +163,7 @@ def insert(cur, schema: str, table: str, rows: list[tuple]) -> None:
 
 
 def safe_error(error: psycopg2.Error) -> str:
-    # Never the message: psycopg2 messages can name the host or schema.
+    """Error text without the message: psycopg2 messages can name the host or schema."""
     return f"{type(error).__name__} (code {error.pgcode or 'none'})"
 
 
@@ -183,6 +183,7 @@ def redshift(failure: str) -> Iterator[connection]:
 
 
 def create_tables() -> None:
+    """Create the raw, silver and gold tables if missing. The DAG runs it every day."""
     schema = os.environ["REDSHIFT_SCHEMA"]
     with redshift("Creating tables failed") as conn:
         with conn.cursor() as cur:

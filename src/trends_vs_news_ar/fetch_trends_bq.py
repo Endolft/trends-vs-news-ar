@@ -31,6 +31,7 @@ ORDER BY refresh_date, mejor_puesto, term
 
 
 def missing_days(df: pd.DataFrame, start: date, end: date) -> list[date]:
+    """Return the days between start and end, both inclusive, that have no rows."""
     days = (start + timedelta(days=i) for i in range((end - start).days + 1))
     present = set(df["refresh_date"])
     return [day for day in days if day not in present]

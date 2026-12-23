@@ -25,13 +25,13 @@ HOURS_OPTIONS = (4, 24, 48, 168)
 
 
 def fetch_trending(api_key: str, hours: int) -> requests.Response:
+    """Request the trending searches. Errors never include the URL: it has the key."""
     params = {
         "engine": "google_trends_trending_now",
         "geo": "AR",
         "hours": hours,
         "api_key": api_key,
     }
-    # The URL has the key, so it never goes into an error message.
     try:
         response = requests.get(URL, params=params, timeout=60)
     except requests.RequestException as error:

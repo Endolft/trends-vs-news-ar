@@ -26,6 +26,7 @@ FILE_ORDER = sql.SQL(
 
 
 def read_csv_table(cur, schema: str, table: str, types: dict[str, str]) -> pd.DataFrame:
+    """The original columns of a raw CSV table, typed as read_csv would type them."""
     cur.execute(
         sql.SQL("SELECT {} FROM {} ORDER BY {}").format(
             sql.SQL(", ").join(map(sql.Identifier, types)),
@@ -47,7 +48,7 @@ def read_raw_trends(cur, schema: str) -> pd.DataFrame:
 
 
 def read_raw_serpapi(cur, schema: str) -> list[pd.DataFrame]:
-    # SUPER comes back as text.
+    """One DataFrame per SerpApi download, newest first. SUPER comes back as text."""
     cur.execute(
         sql.SQL("SELECT {} FROM {}").format(
             sql.Identifier("payload"), table_name(schema, "raw_serpapi")

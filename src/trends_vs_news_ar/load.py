@@ -36,6 +36,7 @@ def utc(times: pd.Series) -> pd.Series:
 
 
 def to_silver(source: str, df: pd.DataFrame) -> pd.DataFrame:
+    """The staging table with the columns of its silver table. Local times are dropped."""
     if source == "news":
         df = df.assign(seen_at_utc=utc(df["seen_at_utc"]))
     elif source == "serpapi":
@@ -48,7 +49,7 @@ def to_silver(source: str, df: pd.DataFrame) -> pd.DataFrame:
 
 
 def python_value(value):
-    # psycopg2 can't send numpy numbers, NaT or NA.
+    """psycopg2 only knows Python types: no numpy numbers, NaT or NA."""
     if pd.isna(value):
         return None
     if isinstance(value, pd.Timestamp):

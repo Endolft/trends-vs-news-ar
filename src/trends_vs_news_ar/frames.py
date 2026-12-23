@@ -18,6 +18,7 @@ def combine(
 
 
 def serpapi_frame(data: SerpApiResponse) -> pd.DataFrame:
+    """The trends of one SerpApi download, with when it was made and its window."""
     df = pd.DataFrame(data["trending_searches"])
     df["downloaded_at"] = pd.Timestamp(data["search_metadata"]["created_at"])
     df["hours"] = data["search_parameters"]["hours"]
@@ -25,12 +26,18 @@ def serpapi_frame(data: SerpApiResponse) -> pd.DataFrame:
 
 
 def newest_first(frames: list[pd.DataFrame]) -> list[pd.DataFrame]:
-    # File names do not follow download order: 2026-12-12_48h.json is the older one.
+    """SerpApi downloads sorted by the time in the JSON, newest first.
+
+    File names do not follow download order: 2026-12-12_48h.json is the older one.
+    """
     return sorted(frames, key=lambda df: df["downloaded_at"].iloc[0], reverse=True)
 
 
 def serpapi_by_day(downloads: list[pd.DataFrame]) -> pd.DataFrame:
-    # Newest first, so combine keeps the newest download for each day.
+    """Rows of every download, assigned to the days each trend was alive on.
+
+    The downloads come newest first, so combine keeps the newest for each day.
+    """
     return combine(
         [assign_days(download) for download in downloads],
         key=["date", "query", "start_timestamp"],

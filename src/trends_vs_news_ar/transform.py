@@ -32,6 +32,7 @@ SCHEMAS = {"news": NEWS, "trends": TRENDS, "serpapi": SERPAPI}
 
 
 def day_path(source: str, day: date) -> Path:
+    """Where the staging of one source and day lives: staging/news/date=2026-12-16.parquet."""
     return STAGING_DIR / source / f"date={day}.parquet"
 
 
@@ -41,8 +42,11 @@ def rows_of_day(df: pd.DataFrame, source: str, day: date) -> pd.DataFrame:
 
 
 def load_clean() -> dict[str, pd.DataFrame]:
-    # Duplicates between files go first, as in the history, so one day comes out
-    # the same as it did there.
+    """Read the raw tables and clean the three sources, all days at once.
+
+    Duplicates between files are dropped first, as the history did, so a single day
+    comes out the same as it did in the history.
+    """
     news_raw, trends_raw, downloads = read_raw()
     news = combine([news_raw], key=["url"], sort_by=["seen_at", "title"])
     trends = combine(

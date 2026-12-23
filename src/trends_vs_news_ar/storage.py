@@ -6,6 +6,7 @@ import pandas as pd
 
 
 def save_text(text: str, path: Path) -> None:
+    """Write to a temporary file first, so an interrupted run leaves no partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(text, encoding="utf-8")

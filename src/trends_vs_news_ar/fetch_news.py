@@ -46,6 +46,7 @@ ORDER BY seen_at, url
 def date_chunks(
     start: date, end: date, days: int = CHUNK_DAYS
 ) -> list[tuple[date, date]]:
+    """Split start..end (both inclusive) into consecutive chunks of up to `days` days."""
     if days < 1:
         raise ValueError("days must be at least 1")
     chunks = []

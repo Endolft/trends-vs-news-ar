@@ -17,6 +17,8 @@ def make_trends(*days: date) -> pd.DataFrame:
 
 @pytest.fixture
 def run_main(monkeypatch, tmp_path):
+    """Run main() with a fake BigQuery answer, saving into a temporary folder."""
+
     def run(answer: pd.DataFrame) -> None:
         monkeypatch.setattr(fetch_trends_bq, "RAW_DIR", tmp_path)
         monkeypatch.setattr(fetch_trends_bq, "make_client", lambda: None)
