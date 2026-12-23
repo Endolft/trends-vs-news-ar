@@ -337,6 +337,10 @@ Figures come from tests run between 8 and 17 December 2026.
   - `start_date` is 6 December 2026, the first day with all three sources.
   - `create_tables` runs first. If Redshift is down, nothing is downloaded that day
     (see 6).
+  - The SerpApi window comes from the Airflow Variable `serpapi_hours`, 24 if it is
+    not set. It is read when the task runs (a Jinja template), not when the DAG
+    file is parsed, so changing it needs no restart and costs no database query
+    on every parse.
   - Retries: 3, every 5 minutes, by default; 6, every 15 minutes, for `fetch_news`
     and `fetch_trends`, which wait for BigQuery (see 4).
   - The web login (`airflow` / `airflow`) is a local default, and the port is bound
@@ -345,7 +349,7 @@ Figures come from tests run between 8 and 17 December 2026.
   recovered by hand step by step, and Airflow's own packages never mix with the
   project's.
 
-## 10. The layers: ETL until silver, ELT for gold
+## 10. The layers: load the raw data first, then transform it
 
 | Layer         | Where                    | Written by                                       | Why it exists                                                                                                                          |
 | ------------- | ------------------------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -355,9 +359,13 @@ Figures come from tests run between 8 and 17 December 2026.
 | Silver        | Redshift `silver_*`      | `load`                                           | The staging in the warehouse, day by day (see 6).                                                                                      |
 | Gold          | Redshift `gold_*`        | `build_gold` (SQL)                               | The tables the comparison is made from (see 7).                                                                                        |
 
-- Up to silver, Python transforms the data outside the warehouse and then loads it:
-  ETL.
-- Gold is SQL that runs inside Redshift on data already loaded: ELT.
+- The raw data is loaded into Redshift first and transformed afterwards: layered ELT.
+- From raw to silver the transformation is Python (pandas) with a Parquet file in
+  between: `transform` reads the raw tables, cleans them and writes the staging, and
+  `load` writes it into silver. It runs outside the warehouse because parsing, typing
+  and checking are simpler in pandas.
+- From silver to gold the transformation is SQL that runs inside Redshift on data
+  already loaded: pure ELT.
 
 ## 11. What the data can and cannot say
 

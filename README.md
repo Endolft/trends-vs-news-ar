@@ -17,7 +17,7 @@ How closely do Argentine news outlets follow what people are searching for?
 You need [uv](https://docs.astral.sh/uv/), a SerpApi key, a Google Cloud service
 account with BigQuery access and a Redshift user that can create tables in its schema.
 
-1. Install the dependencies: `uv sync`
+1. Install the dependencies: `make install` (runs `uv sync`)
 2. Copy `.env.example` to `.env` and fill in the values (SerpApi, BigQuery and Redshift).
 3. Download the data into `data/raw/`. Days are Argentine days, and every script
    only downloads days that are already over:
@@ -94,13 +94,8 @@ account with BigQuery access and a Redshift user that can create tables in its s
    or trends rows for that day; with `--from`/`--to` it skips those days and prints
    them. The SQL is in `sql/build_gold.sql`.
 
-To run the tests and the linter, as CI does:
-
-```bash
-uv run pytest
-uv run ruff check .
-uv run ruff format --check .
-```
+To run the linter, the format check and the tests, as CI does: `make check`. `make lint`,
+`make format` and `make test` run one step each.
 
 Files already downloaded are not downloaded again. Design decisions are in
 [docs/decisions.md](docs/decisions.md).
@@ -136,15 +131,15 @@ Files are not days: the early history files are chunks of several days.
 
 1. Create `.env` as in the steps above. `GOOGLE_APPLICATION_CREDENTIALS` must be the path
    of the service-account JSON on your machine; it is mounted read-only into the container.
-2. Start everything: `docker compose up --build -d`
+2. Start everything: `make up` (runs `docker compose up --build -d`)
 3. Open Airflow at http://localhost:8080, log in with `airflow` / `airflow` and unpause
    the `daily_ingest` DAG. That login is the local default defined in
    `docker-compose.yml`, not a secret: the port is bound to `127.0.0.1`, so it is only
    reachable from this computer.
-4. Stop it with `docker compose down`. Never use `docker compose down -v`: it deletes
+4. Stop it with `make down`. Never use `docker compose down -v`: it deletes
    the volume with Airflow's metadata.
 
-Rebuild with `docker compose up --build -d` after changing anything in `src/` or
+Rebuild with `make up` after changing anything in `src/` or
 `sql/`: they are copied into the image. `dags/` is mounted, so the DAG file comes from
 the folder on disk and follows the checked-out branch.
 
@@ -160,7 +155,7 @@ create_tables >> [fetch_serpapi, fetch_news, fetch_trends] >> load_raw >> stage_
 | Task                         | What it does                                                  |
 | ---------------------------- | ------------------------------------------------------------- |
 | `create_tables`              | Creates the raw, silver and gold tables if they do not exist  |
-| `fetch_serpapi`              | Downloads the last 24 hours of trending searches              |
+| `fetch_serpapi`              | Downloads the last `serpapi_hours` hours of trending searches |
 | `fetch_news`, `fetch_trends` | Download that day from BigQuery (6 retries, 15 minutes apart) |
 | `load_raw`                   | Loads the raw files not yet in Redshift, as they are          |
 | `stage_day`                  | Cleans the day from the raw tables and writes its staging     |
@@ -175,7 +170,9 @@ run at a time. Every task can run twice for the same day without duplicating dat
 
 - To process past days, use **Backfill** in the Airflow UI (earliest day: 2026-12-06,
   the DAG's `start_date`). Choose _All runs_ to run days that already have a run again.
-  `fetch_serpapi` ignores the day and always downloads the last 24 hours.
+  `fetch_serpapi` ignores the day and always downloads the last `serpapi_hours`
+  hours: an Airflow Variable (Admin → Variables), 24 if it is not set. It accepts
+  4, 24, 48 or 168; any other value makes the task fail.
 - If a run fails, fix the cause and clear the failed task in the UI. SerpApi only goes
   back 7 days (`--hours 168`); news and trends can be downloaded again at any time.
   After a manual download, run `load_raw` before `transform`: the staging is built
@@ -196,28 +193,48 @@ uv run --env-file .env python -m trends_vs_news_ar.load --day D
 uv run --env-file .env python -m trends_vs_news_ar.build_gold --day D
 ```
 
+From Airflow instead, within 7 days: set the Variable `serpapi_hours` to 168 before
+the next run (or before clearing `fetch_serpapi`), and back to 24 afterwards.
+
 Download SerpApi only after the day ended: a download only assigns the days that
 ended inside its window. It is skipped if a file with today's name already exists
 (`<today>_168h.json`).
 
 ## What each file does
 
-| File                               | What it does                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------- |
-| `fetch_serpapi.py`                 | Downloads trending searches from SerpApi                                  |
-| `fetch_news.py`                    | Downloads news from GDELT in BigQuery                                     |
-| `fetch_trends_bq.py`               | Downloads the Google Trends top terms from BigQuery                       |
-| `transform.py`                     | Cleans the raw data and writes the staging files                          |
-| `load_raw.py`                      | Loads the raw files into Redshift, unmodified, once per file              |
-| `load.py`                          | Loads staging days into Redshift (delete the day, insert it again)        |
-| `warehouse.py`                     | Redshift connection, table definitions and batched inserts                |
-| `build_gold.py`                    | Builds the gold tables of a day from silver, inside Redshift              |
-| `sql/build_gold.sql`               | The SQL of the gold tables                                                |
-| `schemas.py`                       | Columns and types of every staging table                                  |
-| `paths.py`                         | Folders used by the project                                               |
-| `bq.py`                            | BigQuery client and arguments shared by the fetch scripts                 |
-| `storage.py`                       | Writes files through a `.tmp` file, so a crash never leaves half a file   |
-| `staging.py`                       | Cleaning steps for each source and the days a SerpApi trend belongs to    |
-| `frames.py`                        | Joins rows from several files and SerpApi downloads, newest first         |
-| `dags/daily_ingest.py`             | The Airflow DAG                                                           |
-| `Dockerfile`, `docker-compose.yml` | Airflow and its database, with the project in its own virtual environment |
+| File                               | What it does                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------ |
+| `fetch_serpapi.py`                 | Downloads trending searches from SerpApi                                             |
+| `fetch_news.py`                    | Downloads news from GDELT in BigQuery                                                |
+| `fetch_trends_bq.py`               | Downloads the Google Trends top terms from BigQuery                                  |
+| `transform.py`                     | Cleans the raw data and writes the staging files                                     |
+| `load_raw.py`                      | Loads the raw files into Redshift, unmodified, once per file                         |
+| `load.py`                          | Loads staging days into Redshift (delete the day, insert it again)                   |
+| `warehouse.py`                     | Redshift connection, table definitions and batched inserts                           |
+| `build_gold.py`                    | Builds the gold tables of a day from silver, inside Redshift                         |
+| `sql/build_gold.sql`               | The SQL of the gold tables                                                           |
+| `schemas.py`                       | Columns and types of every staging table                                             |
+| `paths.py`                         | Folders used by the project                                                          |
+| `bq.py`                            | BigQuery client and arguments shared by the fetch scripts                            |
+| `storage.py`                       | Writes files through a `.tmp` file, so a crash never leaves half a file              |
+| `staging.py`                       | Cleaning steps for each source and the days a SerpApi trend belongs to               |
+| `frames.py`                        | Joins rows from several files and SerpApi downloads, newest first                    |
+| `dags/daily_ingest.py`             | The Airflow DAG                                                                      |
+| `Dockerfile`, `docker-compose.yml` | Airflow and its database, with the project in its own virtual environment            |
+| `Makefile`                         | Shortcuts to install, lint, format, test, run the CI checks and start or stop Docker |
+
+## Extras
+
+Each extra below works in this repository and can be checked in the place listed.
+
+| Extra                  | What it is here                                                                                                                                                                                                                                                                              | Where to check it                                                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Layered ELT            | The raw data is loaded into Redshift first and transformed afterwards, layer by layer: raw tables, staging (Parquet), silver and gold. Raw to silver is done in Python (pandas) with a Parquet file in between. Silver to gold is done in SQL inside the database, so that step is pure ELT. | `docs/decisions.md` sections 8 and 10, `src/trends_vs_news_ar/load_raw.py`, `transform.py`, `load.py`, `sql/build_gold.sql` |
+| Multiple sources       | Three feeds from two services: Google Trends "trending now" from SerpApi, the Google Trends ranking from BigQuery, and Argentine news from GDELT, also read through BigQuery.                                                                                                                | `fetch_serpapi.py`, `fetch_trends_bq.py`, `fetch_news.py` in `src/trends_vs_news_ar/`                                       |
+| Data marts             | Two tables built for analysis, not for ingestion: `gold_trend_coverage` (day, term and outlet, zeros included) and `gold_outlet_daily`. Each is rebuilt per day, in one transaction, with SQL in the warehouse.                                                                              | `sql/build_gold.sql`, `src/trends_vs_news_ar/build_gold.py`                                                                 |
+| Airflow Variables      | The SerpApi window is read from the Airflow Variable `serpapi_hours` (4, 24, 48 or 168; 24 if it is not set), so a catch-up run needs no code change. It is read when the task runs, not when the DAG file is parsed.                                                                        | `dags/daily_ingest.py` (`SERPAPI_HOURS`), `docs/decisions.md` section 9, README "Backfill and failed runs"                  |
+| Multiple pull requests | The work went in through small pull requests into `develop`, and `develop` was merged into `main` at the end.                                                                                                                                                                                | [Merged pull requests](https://github.com/Endolft/trends-vs-news-ar/pulls?q=is%3Apr+is%3Amerged)                            |
+| Makefile               | One command per task: `make install`, `make lint`, `make format`, `make test`, `make up` and `make down`. `make check` runs the same steps as CI.                                                                                                                                            | `Makefile`, README "How to run it"                                                                                          |
+| Linting in CI          | Every pull request into `develop` or `main` runs `ruff check`, `ruff format --check` and the test suite.                                                                                                                                                                                     | `.github/workflows/ci.yml`, job `checks`                                                                                    |
+| Docstrings             | Every module, class and function in `src/` and `dags/` has a PEP 257 docstring. Ruff enforces it in CI with the `D` rules; tests are exempt, since their names say what they check.                                                                                                          | `pyproject.toml` (`[tool.ruff.lint]`), `src/trends_vs_news_ar/`                                                             |
+| Secret scanning        | Every pull request into `develop` or `main` scans the full Git history for credentials with gitleaks.                                                                                                                                                                                        | `.github/workflows/ci.yml`, job `secrets`                                                                                   |

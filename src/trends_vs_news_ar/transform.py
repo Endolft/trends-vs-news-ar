@@ -37,6 +37,7 @@ def day_path(source: str, day: date) -> Path:
 
 
 def rows_of_day(df: pd.DataFrame, source: str, day: date) -> pd.DataFrame:
+    """Return the rows of one day in a fixed order, so the file never changes."""
     rows = df[df[DAY_COLUMN[source]] == day]
     return rows.sort_values(SORT_BY[source], ignore_index=True)
 
@@ -60,6 +61,7 @@ def load_clean() -> dict[str, pd.DataFrame]:
 
 
 def parse_args(argv: list[str] | None = None) -> list[date]:
+    """Turn --day, or --from and --to, into the list of days to build."""
     parser = argparse.ArgumentParser(description="Build the staging of some days.")
     parser.add_argument("--day", type=date.fromisoformat)
     parser.add_argument("--from", dest="first", type=date.fromisoformat)
@@ -74,6 +76,7 @@ def parse_args(argv: list[str] | None = None) -> list[date]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Build the staging of the given days, writing nothing if a day has no rows."""
     days = parse_args(argv)
     tables = load_clean()
 

@@ -16,9 +16,6 @@ dependencies = [
     "psycopg2-binary>=2.9.13",
 ]
 
-[project.scripts]
-trends-vs-news-ar = "trends_vs_news_ar:main"
-
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
 build-backend = "uv_build"
@@ -28,6 +25,17 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.ruff.lint]
+# Every module, class and function in src/ and dags/ needs a PEP 257 docstring.
+extend-select = ["D"]
+
+[tool.ruff.lint.per-file-ignores]
+# A test's name says what it checks, so tests need no docstrings.
+"tests/**" = ["D1"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
 
 [tool.pytest.ini_options]
 # Tests import their shared fakes from tests/helpers.py.

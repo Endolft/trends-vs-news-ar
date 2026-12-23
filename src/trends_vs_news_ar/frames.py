@@ -9,6 +9,7 @@ from trends_vs_news_ar.staging import assign_days
 def combine(
     frames: list[pd.DataFrame], key: list[str], sort_by: list[str]
 ) -> pd.DataFrame:
+    """Concatenate the frames, keep the first row per key and sort descending."""
     df = pd.concat(frames, axis=0, ignore_index=True)
     # The first row is kept: callers pass the frames in priority order. For SerpApi
     # that is the newest download first (see newest_first).
@@ -18,7 +19,7 @@ def combine(
 
 
 def serpapi_frame(data: SerpApiResponse) -> pd.DataFrame:
-    """The trends of one SerpApi download, with when it was made and its window."""
+    """Return the trends of one SerpApi download, with its time and window."""
     df = pd.DataFrame(data["trending_searches"])
     df["downloaded_at"] = pd.Timestamp(data["search_metadata"]["created_at"])
     df["hours"] = data["search_parameters"]["hours"]

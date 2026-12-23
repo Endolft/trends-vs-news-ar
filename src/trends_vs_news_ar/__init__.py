@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from trends-vs-news-ar!")
+"""Compare Google searches in Argentina with what Argentine news outlets publish."""

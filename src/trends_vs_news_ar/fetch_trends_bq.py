@@ -38,6 +38,7 @@ def missing_days(df: pd.DataFrame, start: date, end: date) -> list[date]:
 
 
 def main() -> None:
+    """Download the top terms of the range, saving nothing if a day is missing."""
     args = parse_args("Download Google Trends top terms.", lag_days=LAG_DAYS)
     path = RAW_DIR / f"trends_{args.start}_{args.end}.csv"
     if path.exists():

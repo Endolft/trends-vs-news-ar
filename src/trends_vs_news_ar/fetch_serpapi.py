@@ -42,6 +42,7 @@ def fetch_trending(api_key: str, hours: int) -> requests.Response:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read --hours; argparse rejects any value SerpApi does not accept."""
     parser = argparse.ArgumentParser(
         description="Download trending searches for Argentina."
     )
@@ -50,6 +51,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main() -> None:
+    """Download the trends of the last --hours hours, unless already saved today."""
     args = parse_args()
 
     run_date = datetime.now(ZoneInfo(TIMEZONE)).date()

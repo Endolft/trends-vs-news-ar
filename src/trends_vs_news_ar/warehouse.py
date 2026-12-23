@@ -106,11 +106,12 @@ SORT_COLUMN = {
 
 
 def table_name(schema: str, table: str) -> sql.Identifier:
-    """The quoted "schema"."table": the schema starts with a digit, so it needs quotes."""
+    """Quote "schema"."table": the schema starts with a digit, so it needs quotes."""
     return sql.Identifier(schema, table)
 
 
 def create_table_sql(schema: str, table: str) -> sql.Composed:
+    """Build the CREATE TABLE IF NOT EXISTS of a table, with its SORTKEY."""
     columns = [
         sql.SQL("{} {}").format(sql.Identifier(name), sql.SQL(kind))
         for name, kind in TABLES[table].items()
@@ -135,17 +136,20 @@ def insert_sql(schema: str, table: str) -> sql.Composed:
 
 
 def delete_day_sql(schema: str, table: str) -> sql.Composed:
+    """Build the DELETE of one day of a table; the day goes in as a parameter."""
     return sql.SQL("DELETE FROM {} WHERE {} = %s").format(
         table_name(schema, table), sql.Identifier(DAY_COLUMN[table])
     )
 
 
 def batches(rows: list[tuple], size: int = BATCH_SIZE) -> Iterator[list[tuple]]:
+    """Split the rows into groups of up to `size`, keeping their order."""
     for i in range(0, len(rows), size):
         yield rows[i : i + size]
 
 
 def connect():
+    """Connect with the REDSHIFT_* variables, giving up after 10 seconds."""
     return psycopg2.connect(
         host=os.environ["REDSHIFT_HOST"],
         port=os.environ["REDSHIFT_PORT"],
@@ -157,6 +161,7 @@ def connect():
 
 
 def insert(cur, schema: str, table: str, rows: list[tuple]) -> None:
+    """Insert the rows in batches of BATCH_SIZE, one statement per batch."""
     query = insert_sql(schema, table)
     for batch in batches(rows):
         execute_values(cur, query, batch, page_size=len(batch))
@@ -167,9 +172,12 @@ def safe_error(error: psycopg2.Error) -> str:
     return f"{type(error).__name__} (code {error.pgcode or 'none'})"
 
 
-# Closing without a commit discards the transaction, so a failed run changes nothing.
 @contextmanager
 def redshift(failure: str) -> Iterator[connection]:
+    """Open a connection and turn psycopg2 errors into a SystemExit without the message.
+
+    Closing without a commit discards the transaction, so a failed run changes nothing.
+    """
     try:
         conn = connect()
     except psycopg2.Error as error:

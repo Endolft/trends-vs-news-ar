@@ -15,10 +15,12 @@ from trends_vs_news_ar.staging import TIMEZONE
 
 
 def make_client() -> bigquery.Client:
+    """Create a BigQuery client for the project in BQ_PROJECT."""
     return bigquery.Client(project=os.environ["BQ_PROJECT"])
 
 
 def job_config(start: date, end: date, **options) -> bigquery.QueryJobConfig:
+    """Build a query configuration with the @start and @end parameters."""
     return bigquery.QueryJobConfig(
         query_parameters=[
             bigquery.ScalarQueryParameter("start", "DATE", start),

@@ -13,7 +13,7 @@ DAY = date(2026, 12, 10)
 
 
 def target(text: str) -> tuple[str, str]:
-    """What a statement does and to which table, e.g. ("DELETE FROM", "gold_...")."""
+    """Return the action and table of a statement, e.g. ("DELETE FROM", "gold_...")."""
     return re.search(r'(DELETE FROM|INSERT INTO) "1schema"\."(\w+)"', text).groups()
 
 

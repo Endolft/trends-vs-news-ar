@@ -35,6 +35,7 @@ REQUIRED = ["silver_news", "silver_google_trends"]
 
 
 def load_statements(path: Path = SQL_FILE) -> dict[str, str]:
+    """Read the INSERT ... SELECT of each gold table from the SQL file."""
     statements = {}
     targets = []
     for text in path.read_text(encoding="utf-8").split(";"):
@@ -48,7 +49,7 @@ def load_statements(path: Path = SQL_FILE) -> dict[str, str]:
 
 
 def statement_sql(text: str, schema: str) -> sql.Composed:
-    """The statement with every {table} replaced by its quoted "schema"."table"."""
+    """Replace every {table} in the statement with its quoted "schema"."table"."""
     return sql.SQL(text).format(**{t: table_name(schema, t) for t in TABLES})
 
 
@@ -90,6 +91,7 @@ def build_gold(conn, schema: str, days: list[date]) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Build the gold tables for the given days, all in one transaction."""
     days, must_all_exist = parse_args(argv, "Build the gold tables in Redshift.")
     schema = os.environ["REDSHIFT_SCHEMA"]
     with redshift("Build failed, nothing changed") as conn:

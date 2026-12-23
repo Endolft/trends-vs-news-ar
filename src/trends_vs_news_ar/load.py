@@ -31,12 +31,12 @@ SILVER = {
 
 
 def utc(times: pd.Series) -> pd.Series:
-    # Redshift TIMESTAMP has no time zone.
+    """Convert to UTC and drop the time zone: Redshift TIMESTAMP has none."""
     return times.dt.tz_convert("UTC").dt.tz_localize(None)
 
 
 def to_silver(source: str, df: pd.DataFrame) -> pd.DataFrame:
-    """The staging table with the columns of its silver table. Local times are dropped."""
+    """Keep the columns of the silver table; local times are dropped."""
     if source == "news":
         df = df.assign(seen_at_utc=utc(df["seen_at_utc"]))
     elif source == "serpapi":
@@ -60,6 +60,7 @@ def python_value(value):
 
 
 def records(df: pd.DataFrame) -> list[tuple]:
+    """Turn the rows into tuples of plain Python values for execute_values."""
     return [
         tuple(python_value(v) for v in row)
         for row in df.astype(object).itertuples(index=False)
@@ -69,7 +70,7 @@ def records(df: pd.DataFrame) -> list[tuple]:
 def parse_args(
     argv: list[str] | None = None, description: str = "Load staging days into Redshift."
 ) -> tuple[list[date], bool]:
-    """The days to process, and whether all of them must be there (only with --day)."""
+    """Return the days to process and whether all must exist (only with --day)."""
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--day", type=date.fromisoformat)
     parser.add_argument("--from", dest="first", type=date.fromisoformat)
@@ -84,6 +85,7 @@ def parse_args(
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Load the staging of the given days into silver, all in one transaction."""
     days, must_all_exist = parse_args(argv)
     paths = {(s, d): day_path(s, d) for s in SILVER for d in days}
 
