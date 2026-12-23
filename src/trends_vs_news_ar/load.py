@@ -31,7 +31,7 @@ SILVER = {
 
 
 def utc(times: pd.Series) -> pd.Series:
-    # Redshift TIMESTAMP has no time zone.
+    """Convert to UTC and drop the time zone: Redshift TIMESTAMP has none."""
     return times.dt.tz_convert("UTC").dt.tz_localize(None)
 
 
@@ -60,6 +60,7 @@ def python_value(value):
 
 
 def records(df: pd.DataFrame) -> list[tuple]:
+    """Turn the rows into tuples of plain Python values for execute_values."""
     return [
         tuple(python_value(v) for v in row)
         for row in df.astype(object).itertuples(index=False)
@@ -84,6 +85,7 @@ def parse_args(
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Load the staging of the given days into silver, all in one transaction."""
     days, must_all_exist = parse_args(argv)
     paths = {(s, d): day_path(s, d) for s in SILVER for d in days}
 

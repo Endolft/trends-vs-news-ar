@@ -40,10 +40,12 @@ def read_csv_table(cur, schema: str, table: str, types: dict[str, str]) -> pd.Da
 
 
 def read_raw_news(cur, schema: str) -> pd.DataFrame:
+    """Read raw_news with the types pd.read_csv(dtype=NEWS_RAW) gave."""
     return read_csv_table(cur, schema, "raw_news", NEWS_RAW)
 
 
 def read_raw_trends(cur, schema: str) -> pd.DataFrame:
+    """Read raw_google_trends with the types pd.read_csv(dtype=TRENDS_RAW) gave."""
     return read_csv_table(cur, schema, "raw_google_trends", TRENDS_RAW)
 
 
@@ -58,6 +60,7 @@ def read_raw_serpapi(cur, schema: str) -> list[pd.DataFrame]:
 
 
 def read_raw() -> tuple[pd.DataFrame, pd.DataFrame, list[pd.DataFrame]]:
+    """Read the news, trends and SerpApi downloads from the raw tables."""
     schema = os.environ["REDSHIFT_SCHEMA"]
     with redshift("Reading the raw tables failed") as conn, conn.cursor() as cur:
         return (

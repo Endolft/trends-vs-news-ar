@@ -58,10 +58,12 @@ def date_chunks(
 
 
 def chunk_path(start: date, end: date) -> Path:
+    """Return the CSV path of the chunk from start to end."""
     return RAW_DIR / f"news_{start}_{end}.csv"
 
 
 def main() -> None:
+    """Download the news chunks not downloaded yet, up to yesterday by default."""
     args = parse_args("Download GDELT news in chunks.", lag_days=1)
     chunks = date_chunks(args.start, args.end)
     pending = [chunk for chunk in chunks if not chunk_path(*chunk).exists()]

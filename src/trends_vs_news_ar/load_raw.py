@@ -40,6 +40,7 @@ def file_date(path: Path) -> date:
 
 
 def raw_files(before: date | None = None) -> dict[str, list[Path]]:
+    """List the files of each raw table; only those dated before `before`, if given."""
     return {
         table: sorted(
             path
@@ -79,6 +80,7 @@ def serpapi_sql(schema: str) -> sql.Composed:
 
 
 def loaded_files(cur, schema: str, table: str) -> set[str]:
+    """Return the names of the files already loaded into a raw table."""
     cur.execute(
         sql.SQL("SELECT DISTINCT {} FROM {}").format(
             sql.Identifier("source_file"), table_name(schema, table)
@@ -119,6 +121,7 @@ def load_raw(
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Read --before or --only; without them every pending file is loaded."""
     parser = argparse.ArgumentParser(description="Load the raw files into Redshift.")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument(
@@ -135,6 +138,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> None:
+    """Load the pending raw files into Redshift, all in one transaction."""
     args = parse_args(argv)
     files = raw_files(args.before)
     if args.only:

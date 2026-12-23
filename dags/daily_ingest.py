@@ -1,3 +1,5 @@
+"""Run the whole pipeline every day at 00:00 for the Argentine day that just ended."""
+
 from datetime import datetime, timedelta
 
 import pendulum

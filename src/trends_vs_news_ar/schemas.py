@@ -15,11 +15,15 @@ from trends_vs_news_ar.staging import TIMEZONE
 
 
 class Category(TypedDict):
+    """A SerpApi trend category."""
+
     id: int
     name: str
 
 
 class TrendingSearch(TypedDict):
+    """One trend of a SerpApi "Trending Now" response."""
+
     query: str
     start_timestamp: int  # seconds since 1970, UTC
     end_timestamp: NotRequired[int]  # missing while the trend is still active
@@ -34,15 +38,21 @@ class TrendingSearch(TypedDict):
 
 
 class SearchMetadata(TypedDict):
+    """Metadata of a SerpApi download."""
+
     status: str
     created_at: str  # download time, as "2026-12-12 23:04:50 UTC"
 
 
 class SearchParameters(TypedDict):
+    """Parameters of a SerpApi request, as echoed in the response."""
+
     hours: int  # window of the request, counted back from created_at
 
 
 class SerpApiResponse(TypedDict):
+    """The fields of a SerpApi "Trending Now" JSON that the project reads."""
+
     search_metadata: SearchMetadata
     search_parameters: SearchParameters
     trending_searches: list[TrendingSearch]
