@@ -12,7 +12,7 @@
 -- contains the whole term as separate words.
 --
 -- Terms: the SerpApi queries when SerpApi has the whole day, with the BigQuery rank
--- when it matches; otherwise the BigQuery terms. term_source says which.
+-- when it matches, otherwise the BigQuery terms. term_source says which.
 INSERT INTO {gold_trend_coverage}
     (date, term, outlet, trend_rank, term_source, active, search_volume,
      increase_percentage, categories, start_utc, end_utc, duration_minutes,
