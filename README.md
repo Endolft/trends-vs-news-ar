@@ -7,6 +7,10 @@ what Argentine news sites publish.
 
 How closely do Argentine news outlets follow what people are searching for?
 
+## Video
+
+[Project walkthrough](https://drive.google.com/file/d/19YXWoZx3Av21gMGF56VslZF_gESuj4X7/view?usp=sharing) (Google Drive).
+
 ## Sources
 
 - SerpApi (Google Trends, Trending Now): daily trending searches.

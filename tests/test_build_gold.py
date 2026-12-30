@@ -116,6 +116,14 @@ def test_the_sql_file_has_exactly_one_insert_per_gold_table(tmp_path):
         gold.load_statements(twice)
 
 
+# load_statements splits at every semicolon, so one inside a comment would leave half
+# of the comment as SQL.
+def test_each_statement_starts_with_insert_once_its_comments_are_removed():
+    for table, text in gold.load_statements().items():
+        code = re.sub(r"--.*", "", text).strip()
+        assert code.startswith("INSERT INTO {" + table + "}")
+
+
 # Python reads every brace: only table names may go between them.
 def test_the_sql_file_only_has_braces_around_table_names():
     text = gold.SQL_FILE.read_text(encoding="utf-8")
